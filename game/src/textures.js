@@ -7,7 +7,7 @@ function makeCanvas(size, painter) {
   painter(c.getContext('2d'), size);
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   if ('colorSpace' in tex && THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -27,7 +27,7 @@ function speckle(ctx, size, count, colors, rMin, rMax, alpha) {
 }
 
 export function woodTexture(base = '#8a5a33', dark = '#5d3a1e', light = '#b07c46') {
-  return makeCanvas(256, (ctx, s) => {
+  return makeCanvas(512, (ctx, s) => {
     ctx.fillStyle = base; ctx.fillRect(0, 0, s, s);
     for (let y = 0; y < s; y += 3) {
       const w = Math.sin(y * 0.11) * 6 + Math.sin(y * 0.023) * 12;
@@ -52,7 +52,7 @@ export function woodTexture(base = '#8a5a33', dark = '#5d3a1e', light = '#b07c46
 }
 
 export function grassTexture() {
-  return makeCanvas(256, (ctx, s) => {
+  return makeCanvas(512, (ctx, s) => {
     ctx.fillStyle = '#4a7a38'; ctx.fillRect(0, 0, s, s);
     speckle(ctx, s, 2600, ['#3c662c', '#5c8f45', '#6fa653', '#2f5524', '#87b364'], 1, 4.5, 0.55);
     ctx.lineWidth = 1;
@@ -69,7 +69,7 @@ export function grassTexture() {
 }
 
 export function sandTexture() {
-  return makeCanvas(256, (ctx, s) => {
+  return makeCanvas(512, (ctx, s) => {
     ctx.fillStyle = '#cdb287'; ctx.fillRect(0, 0, s, s);
     speckle(ctx, s, 3200, ['#bfa273', '#e2cda0', '#a98f5f', '#efe0bb'], 0.5, 2.4, 0.6);
     for (let i = 0; i < 26; i++) { // ripple arcs
@@ -81,7 +81,7 @@ export function sandTexture() {
 }
 
 export function rockTexture() {
-  return makeCanvas(256, (ctx, s) => {
+  return makeCanvas(512, (ctx, s) => {
     ctx.fillStyle = '#6d7278'; ctx.fillRect(0, 0, s, s);
     speckle(ctx, s, 900, ['#585d63', '#7e858d', '#4c5157', '#959da6', '#6a7a68'], 3, 17, 0.5);
     ctx.lineWidth = 1.4;
@@ -97,7 +97,7 @@ export function rockTexture() {
 }
 
 export function barkTexture() {
-  return makeCanvas(256, (ctx, s) => {
+  return makeCanvas(512, (ctx, s) => {
     ctx.fillStyle = '#5a4030'; ctx.fillRect(0, 0, s, s);
     for (let x = 0; x < s; x += 5) {
       ctx.strokeStyle = rnd() > 0.5 ? '#42301f' : '#75563e';
@@ -112,7 +112,7 @@ export function barkTexture() {
 }
 
 export function leafTexture(deep = '#2e5d2a', mid = '#47793c', hi = '#6ea557') {
-  return makeCanvas(256, (ctx, s) => {
+  return makeCanvas(512, (ctx, s) => {
     ctx.fillStyle = deep; ctx.fillRect(0, 0, s, s);
     for (let i = 0; i < 900; i++) {
       const x = rnd() * s, y = rnd() * s, r = 4 + rnd() * 9, a = rnd() * 6.3;
@@ -140,7 +140,7 @@ export function clothTexture(base = '#4d6f8f') {
 }
 
 export function scaleTexture(tint = '#7fb6c9') {
-  return makeCanvas(256, (ctx, s) => {
+  return makeCanvas(512, (ctx, s) => {
     ctx.fillStyle = tint; ctx.fillRect(0, 0, s, s);
     const r = 17;
     for (let row = 0; row < s / r + 2; row++) {
