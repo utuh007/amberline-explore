@@ -334,7 +334,7 @@ export function buildWorld(scene) {
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geo.setIndex(index);
     geo.computeVertexNormals();
-    const mat = std(tex.grass, 0xffffff, 1, { vertexColors: true });
+    const mat = std(tex.grass, 0xffffff, 1, { vertexColors: true, side: THREE.DoubleSide });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = true;
     scene.add(mesh);
@@ -345,17 +345,17 @@ export function buildWorld(scene) {
   // Clear dry footing pads on every small islet: a soil-and-grass disc that
   // hugs the terrain surface, so the walkable ground reads at a glance and
   // feet always land exactly on it (same groundHeight the walker uses).
-  for (const isl of ISLETS) {
-    const rings = 10, segs = 40, maxR = isl.r * 0.9;
+  for (const isl of ALL_ISLANDS) {
+    const rings = 12, segs = 48, maxR = isl.r * 0.96;
     const positions = [], colors = [], uvs = [], index = [];
-    const soil = new THREE.Color(0x8a6b48), grassTop = new THREE.Color(0xffffff),
+    const soil = new THREE.Color(0x7d5c38), grassTop = new THREE.Color(0xb9d69a),
       sandEdge = new THREE.Color(0xd8bd8e), tmpC = new THREE.Color();
     for (let ring = 0; ring <= rings; ring++) {
       const rad = (ring / rings) * maxR;
       for (let s = 0; s <= segs; s++) {
         const a = (s / segs) * Math.PI * 2;
         const x = isl.x + Math.cos(a) * rad, z = isl.z + Math.sin(a) * rad;
-        positions.push(x, groundHeight(x, z) + 0.035, z);
+        positions.push(x, Math.max(groundHeight(x, z), 0.16) + 0.045, z);
         const u = rad / maxR;
         tmpC.copy(u < 0.45 ? soil : u < 0.78 ? grassTop : sandEdge);
         if (u >= 0.45 && u < 0.78) tmpC.lerp(soil, 0.35);
@@ -375,7 +375,7 @@ export function buildWorld(scene) {
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geo.setIndex(index);
     geo.computeVertexNormals();
-    const pad = new THREE.Mesh(geo, std(tex.grass, 0xffffff, 1, { vertexColors: true }));
+    const pad = new THREE.Mesh(geo, std(tex.grass, 0xffffff, 1, { vertexColors: true, side: THREE.DoubleSide }));
     pad.receiveShadow = true;
     scene.add(pad);
   }
@@ -830,7 +830,11 @@ export function populateWorld(scene, ctx) {
   }
   for (let i = 0; i < 64; i++) {
     const side = rnd();
-    if (side < 0.4) rock(rr(-90, 90), rr(34.5, 44), rr(0.35, 1.5));
+    if (side < 0.4) {
+      let rx = rr(-90, 90); const rz = rr(34.5, 44);
+      if (Math.abs(rx) < 8 && rz > 32) rx += rx < 0 ? -13 : 13; // keep dock path clear
+      rock(rx, rz, rr(0.35, 1.5));
+    }
     else if (side < 0.68) {
       const isl = ALL_ISLANDS[(rnd() * ALL_ISLANDS.length) | 0];
       const a = rnd() * 6.3, r = isl.r * rr(0.55, 1.05);
