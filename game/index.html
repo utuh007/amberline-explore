@@ -97,8 +97,12 @@
     gap: 10px; margin-top: 12px; }
   .fishCell { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.13);
     border-radius: 14px; padding: 11px; font-size: 13px; }
-  .fishCell .dot { width: 34px; height: 16px; border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
-    margin-bottom: 7px; }
+  .fishCell canvas { width: 100%; height: 62px; display: block; margin-bottom: 5px;
+    background: linear-gradient(180deg, rgba(87,150,175,.35), rgba(23,56,76,.35));
+    border-radius: 10px; }
+  #catchFish { width: min(360px, 84vw); height: 190px; display: block; margin: 2px auto 4px;
+    background: linear-gradient(180deg, rgba(87,150,175,.4), rgba(23,56,76,.45));
+    border: 1px solid rgba(255,255,255,.18); border-radius: 16px; }
   .fishCell small { color: #9fc0d4; display: block; margin-top: 2px; }
   .fishCell.locked { opacity: .45; }
   #catchCard .card { text-align: center; width: min(440px, 92vw); }
@@ -208,6 +212,7 @@
     <div style="font-size:15px;letter-spacing:.24em;color:#ffd98a;font-weight:800">YOU CAUGHT</div>
     <div id="catchName">Brass Perch</div>
     <div id="catchRarity">COMMON</div>
+    <canvas id="catchFish" width="720" height="380"></canvas>
     <p id="catchNote"></p>
     <div id="catchStats"></div>
     <button class="big" id="catchOk">Keep exploring</button>
