@@ -151,11 +151,19 @@ export function buildAngler() {
     rodGroup.rotation.set(
       pitch - armR.shoulder.rotation.x - armR.elbow.rotation.x, 0, roll);
   };
-  // Lay the rod along the boat side while rowing, butt near the hip.
-  api.stowRod = () => {
-    if (rodGroup.parent !== torso) torso.add(rodGroup);
-    rodGroup.position.set(0.44, 0.02, 0.55);
-    rodGroup.rotation.set(1.62, 0, -0.1);
+  // Lay the rod flat inside the boat while rowing: butt by the stern seat,
+  // tip toward the bow, resting along the starboard floorboards. It is a
+  // visible object in the boat, never in the rower's hands.
+  api.stowRod = (boatGroup) => {
+    const parent = boatGroup || torso;
+    if (rodGroup.parent !== parent) parent.add(rodGroup);
+    if (boatGroup) {
+      rodGroup.position.set(0.58, 0.3, 1.95);
+      rodGroup.rotation.set(-Math.PI / 2 + 0.04, 0, 0.06);
+    } else {
+      rodGroup.position.set(0.44, 0.02, 0.55);
+      rodGroup.rotation.set(1.62, 0, -0.1);
+    }
   };
   api.setWalk = (phase, amount) => {
     const s = Math.sin(phase) * amount;
@@ -186,7 +194,7 @@ export function buildAngler() {
   // rowPhase is the SAME phase that drives the oars in main.js, so hands,
   // handles and blades move as one stroke: catch (lean fwd, arms reach,
   // blades dip) -> pull (lean back, elbows draw in) -> recovery (blades lift).
-  api.setSit = (t, rowing, rowPhase = 0) => {
+  api.setSit = (t, rowing, rowPhase = 0, boatGroup = null) => {
     legL.hip.rotation.x = legR.hip.rotation.x = -1.35;
     legL.knee.rotation.x = legR.knee.rotation.x = 1.25;
     // phase 0 = catch (lean fwd, arms reach, blades dip), pi = finish
@@ -196,10 +204,10 @@ export function buildAngler() {
     torso.rotation.x = 0.08 + reach * 0.18;
     torso.rotation.y = 0;
     armL.shoulder.rotation.x = armR.shoulder.rotation.x = -0.95 - reach * 0.3;
-    armL.shoulder.rotation.z = 0.34; armR.shoulder.rotation.z = -0.34;
-    armL.elbow.rotation.x = armR.elbow.rotation.x = -0.38 - pull * 0.6;
+    armL.shoulder.rotation.z = 0.1; armR.shoulder.rotation.z = -0.1;
+    armL.elbow.rotation.x = armR.elbow.rotation.x = -0.3 - pull * 0.62;
     hips.position.y = 0.62;
-    api.stowRod();
+    api.stowRod(boatGroup);
   };
   api.setFishing = (phase, amount) => {
     // phase: 'aim' | 'charge' | 'wait' | 'reel'; amount 0..1
@@ -233,78 +241,137 @@ export function buildAngler() {
 }
 
 export function buildBoat() {
-  const wood = mat(0xffffff, 0.85, woodTexture());
-  const woodDark = mat(0xffffff, 0.9, woodTexture('#6e4525', '#472a12', '#8f5f36'));
-  const paint = mat(0x3e6b7a, 0.6);
+  const wood = mat(0xffffff, 0.82, woodTexture());
+  const woodDark = mat(0xffffff, 0.88, woodTexture('#6e4525', '#472a12', '#8f5f36'));
+  const paint = mat(0x35606e, 0.55);
+  const paintTrim = mat(0xd8c9a3, 0.6);
   const g = new THREE.Group();
 
-  // hull from a tapered, hollowed box profile
-  const hullGeo = new THREE.BoxGeometry(1.9, 0.85, 4.6, 4, 2, 10);
+  // Natural lake rowboat hull: lofted from cross-sections, bow (-z) tapering
+  // to a stem, stern transom, flared sides, keel, gunwale following the sheer.
+  const sections = [
+    // z, halfWidth, keelY, sheerY
+    [-2.45, 0.06, 0.52, 1.02], [-2.1, 0.42, 0.18, 0.94], [-1.5, 0.78, 0.02, 0.86],
+    [-0.6, 0.96, -0.08, 0.82], [0.5, 1.0, -0.1, 0.82], [1.5, 0.96, -0.04, 0.84],
+    [2.25, 0.84, 0.14, 0.9],
+  ];
+  function hullPoint(sec, t) { // t -1..1 across, port sheer -> keel -> starboard sheer
+    const [z, hw, keelY, sheerY] = sec;
+    const a = Math.abs(t);
+    const x = Math.sign(t) * hw * Math.pow(Math.sin(a * Math.PI / 2), 0.72);
+    const y = keelY + (sheerY - keelY) * Math.pow(a, 1.65);
+    return [x, y, z];
+  }
   {
-    const pos = hullGeo.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      let x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-      const bowT = THREE.MathUtils.clamp((-z - 0.6) / 1.7, 0, 1); // bow at -z
-      x *= 1 - bowT * bowT * 0.82;
-      if (y < 0) x *= 0.62; // narrower keel
-      y += bowT * bowT * 0.34; // bow rises
-      pos.setXYZ(i, x, y, z);
+    const across = 13, positions = [], uvs = [], index = [];
+    sections.forEach((sec, si) => {
+      for (let i = 0; i < across; i++) {
+        const t = -1 + (i / (across - 1)) * 2;
+        positions.push(...hullPoint(sec, t));
+        uvs.push((t + 1) * 1.6, si * 0.85);
+      }
+    });
+    for (let si = 0; si < sections.length - 1; si++) {
+      for (let i = 0; i < across - 1; i++) {
+        const a = si * across + i, b = a + across;
+        index.push(a, b, a + 1, b, b + 1, a + 1);
+      }
     }
-    hullGeo.computeVertexNormals();
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(index);
+    geo.computeVertexNormals();
+    const hull = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+      map: woodTexture('#7d5a38', '#54381c', '#a67c4e'), roughness: 0.72,
+      metalness: 0.02, side: THREE.DoubleSide }));
+    hull.castShadow = hull.receiveShadow = true;
+    g.add(hull);
+    // painted outer band along the sheer + keel strip
+    for (const s of [-1, 1]) {
+      const pts = sections.map((sec) => {
+        const [x, y, z] = hullPoint(sec, s);
+        return new THREE.Vector3(x * 1.01, y + 0.015, z);
+      });
+      const rail = new THREE.Mesh(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 32, 0.055, 8), paintTrim);
+      rail.castShadow = true;
+      g.add(rail);
+      const stripePts = sections.map((sec) => {
+        const [x, y, z] = hullPoint(sec, s * 0.86);
+        return new THREE.Vector3(x * 1.015, y, z);
+      });
+      const stripe = new THREE.Mesh(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(stripePts), 32, 0.045, 8), paint);
+      g.add(stripe);
+    }
+    const keelPts = sections.map((sec) => new THREE.Vector3(0, sec[2] - 0.035, sec[0]));
+    const keel = new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(keelPts), 24, 0.05, 8), woodDark);
+    g.add(keel);
   }
-  const hull = part(hullGeo, paint, 0, 0.32, 0);
-  g.add(hull);
-  const inner = part(new THREE.BoxGeometry(1.56, 0.34, 3.9), wood, 0, 0.42, 0.22);
-  g.add(inner);
-  for (const s of [-1, 1]) {
-    const rail = part(new THREE.BoxGeometry(0.16, 0.13, 4.55), woodDark, 0.93 * s, 0.8, 0.02);
-    g.add(rail);
+  // transom stern, floor boards, ribs, thwart seats, bow deck
+  const transom = part(new THREE.BoxGeometry(1.62, 0.78, 0.09), wood, 0, 0.52, 2.27);
+  transom.rotation.x = 0.1; g.add(transom);
+  for (let i = 0; i < 5; i++) {
+    const board = part(new THREE.BoxGeometry(0.26, 0.05, 3.7), i % 2 ? wood : woodDark,
+      -0.56 + i * 0.28, 0.16, 0.25);
+    g.add(board);
   }
-  const sternRail = part(new THREE.BoxGeometry(2.0, 0.13, 0.16), woodDark, 0, 0.8, 2.28);
-  g.add(sternRail);
-  const bowRail = part(new THREE.BoxGeometry(0.9, 0.13, 0.16), woodDark, 0, 0.98, -2.18);
-  g.add(bowRail);
-  for (const z of [-1.15, 0.35, 1.55]) {
-    const seat = part(new THREE.BoxGeometry(1.62, 0.09, 0.42), wood, 0, 0.72, z);
+  for (const z of [-1.35, -0.35, 0.72, 1.7]) {
+    for (const s of [-1, 1]) {
+      const rib = part(new THREE.BoxGeometry(0.07, 0.62, 0.09), woodDark, s * 0.8, 0.48, z);
+      rib.rotation.z = -s * 0.5;
+      g.add(rib);
+    }
+  }
+  for (const [z, w] of [[-1.15, 1.34], [0.35, 1.72], [1.55, 1.6]]) {
+    const seat = part(new THREE.BoxGeometry(w, 0.08, 0.44), wood, 0, 0.68, z);
     g.add(seat);
+    for (const s of [-1, 1]) {
+      const leg = part(new THREE.BoxGeometry(0.08, 0.5, 0.36), woodDark, s * (w / 2 - 0.14), 0.4, z);
+      g.add(leg);
+    }
   }
-  const bowPost = part(new THREE.CylinderGeometry(0.06, 0.09, 0.85, 8), woodDark, 0, 1.05, -2.18);
-  bowPost.rotation.x = 0.35; g.add(bowPost);
+  const bowDeck = part(new THREE.CylinderGeometry(0.62, 0.3, 0.07, 3), wood, 0, 0.9, -1.95);
+  bowDeck.rotation.y = Math.PI; bowDeck.scale.set(1, 1, 1.5);
+  g.add(bowDeck);
+  const bowPost = part(new THREE.CylinderGeometry(0.05, 0.08, 0.8, 8), woodDark, 0, 1.08, -2.38);
+  bowPost.rotation.x = 0.42; g.add(bowPost);
   const lanternBall = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10),
     new THREE.MeshBasicMaterial({ color: 0xffd9a0 }));
-  lanternBall.position.set(0, 1.42, -2.3); g.add(lanternBall);
+  lanternBall.position.set(0, 1.44, -2.48); g.add(lanternBall);
   const boatLight = new THREE.PointLight(0xffbe78, 1.15, 12, 1.8);
   boatLight.position.copy(lanternBall.position); g.add(boatLight);
-  // Oars pivot on the oarlocks at the rails. The handle end reaches inboard
-  // to the rower's hands; the blade end reaches the water. One shared stroke
-  // phase (main.js) sweeps and dips both oars with the arms.
+  // Oars pivot on oarlocks at the gunwale beside the rowing thwart (z=0.35).
+  // Handles reach inboard to the rower's hands; blades reach the water.
   const oars = [];
   for (const s of [-1, 1]) {
     const oar = new THREE.Group();
-    oar.position.set(s * 0.95, 0.86, 0.35); // oarlock on the rail
-    const shaft = part(new THREE.CylinderGeometry(0.028, 0.034, 3.1, 8), wood, 0, 0, 0);
+    oar.position.set(s * 0.98, 0.88, 0.35);
+    const shaft = part(new THREE.CylinderGeometry(0.026, 0.034, 3.15, 9), wood, s * 0.7, 0, 0);
     shaft.rotation.z = Math.PI / 2;
-    shaft.position.x = s * 0.72; // spans handle (-0.83 inboard) to blade (+2.27)
     oar.add(shaft);
-    const grip = part(new THREE.CylinderGeometry(0.04, 0.04, 0.42, 8),
-      mat(0x5d3a1e, 0.85), s * -0.68, 0, 0);
+    const grip = part(new THREE.CylinderGeometry(0.042, 0.042, 0.46, 9),
+      mat(0x5d3a1e, 0.85), s * -0.72, 0, 0);
     grip.rotation.z = Math.PI / 2;
     oar.add(grip);
-    const blade = part(new THREE.BoxGeometry(0.78, 0.035, 0.27), woodDark, s * 2.42, 0, 0);
-    blade.rotation.x = 0.0;
+    const blade = part(new THREE.BoxGeometry(0.82, 0.03, 0.26), woodDark, s * 2.45, 0, 0);
     oar.add(blade);
     const bladeTip = new THREE.Object3D();
-    bladeTip.position.set(s * 2.75, 0, 0);
+    bladeTip.position.set(s * 2.8, 0, 0);
     oar.add(bladeTip);
     const lock = part(new THREE.TorusGeometry(0.07, 0.02, 6, 14), mat(0x39434e, 0.4), 0, 0, 0);
     lock.rotation.y = Math.PI / 2;
     oar.add(lock);
-    oar.userData = { side: s, bladeTip };
+    const lockPost = part(new THREE.CylinderGeometry(0.025, 0.03, 0.18, 7), mat(0x39434e, 0.4), 0, -0.1, 0);
+    oar.add(lockPost);
+    oar.userData = { side: s, bladeTip, grip };
     g.add(oar); oars.push(oar);
   }
-  const crate = part(new THREE.BoxGeometry(0.62, 0.5, 0.62), wood, -0.42, 0.95, 1.62);
+  const crate = part(new THREE.BoxGeometry(0.58, 0.46, 0.58), wood, -0.4, 0.44, 1.78);
   crate.rotation.y = 0.3; g.add(crate);
-  const bucket = part(new THREE.CylinderGeometry(0.24, 0.19, 0.4, 14), mat(0xb9c0c8, 0.4), 0.48, 0.92, 1.6);
+  const bucket = part(new THREE.CylinderGeometry(0.23, 0.18, 0.38, 14), mat(0xb9c0c8, 0.4), 0.46, 0.38, 1.74);
   g.add(bucket);
   return { group: g, oars, boatLight };
 }
