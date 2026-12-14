@@ -165,6 +165,35 @@ export function buildAngler() {
       rodGroup.rotation.set(1.62, 0, -0.1);
     }
   };
+  // Two-bone CCD reach: rotate elbow then shoulder (a few passes) until the
+  // palm sits exactly on the target — used to glue hands to oar handles
+  // through the whole rowing stroke, whatever the torso is doing.
+  const _jp = new THREE.Vector3(), _hp = new THREE.Vector3();
+  const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _axis = new THREE.Vector3();
+  const _q = new THREE.Quaternion(), _pq = new THREE.Quaternion();
+  api.reachHand = (arm, targetWorld) => {
+    g.updateMatrixWorld(true);
+    for (let iter = 0; iter < 4; iter++) {
+      for (const joint of [arm.elbow, arm.shoulder]) {
+        joint.getWorldPosition(_jp);
+        arm.hand.getWorldPosition(_hp);
+        if (_hp.distanceTo(targetWorld) < 0.012) return;
+        _a.copy(_hp).sub(_jp).normalize();
+        _b.copy(targetWorld).sub(_jp).normalize();
+        _axis.crossVectors(_a, _b);
+        const sin = _axis.length();
+        if (sin < 1e-5) continue;
+        _axis.normalize();
+        const angle = Math.asin(Math.min(1, sin)) * (_a.dot(_b) < 0 ? 1 : 1);
+        _q.setFromAxisAngle(_axis, angle);
+        joint.parent.getWorldQuaternion(_pq);
+        joint.quaternion.copy(_pq.clone().invert().multiply(_q).multiply(_pq)
+          .multiply(joint.quaternion));
+        g.updateMatrixWorld(true);
+      }
+    }
+  };
+  api.handWorld = (arm, out) => arm.hand.getWorldPosition(out);
   api.setWalk = (phase, amount) => {
     const s = Math.sin(phase) * amount;
     legL.hip.rotation.x = s * 0.72; legR.hip.rotation.x = -s * 0.72;
