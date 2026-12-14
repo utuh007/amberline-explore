@@ -15,6 +15,12 @@ const SHAPES = {
   sturgeon:  { len: 1.0, hgt: 0.3, snout: 0.85, tail: 0.8, dorsal: 0.26, pattern: 'plates', whiskers: true },
   leviathan: { len: 0.98, hgt: 0.48, snout: 0.5, tail: 0.75, dorsal: 0.62, pattern: 'stripes', horns: true },
   goby:      { len: 0.6, hgt: 0.44, snout: 0.1, tail: 0.35, dorsal: 0.55, pattern: 'spots', round: true },
+  darter:    { len: 0.66, hgt: 0.24, snout: 0.7, tail: 0.8, dorsal: 0.62, pattern: 'stripes' },
+  salmon:    { len: 0.95, hgt: 0.38, snout: 0.72, tail: 0.62, dorsal: 0.34, pattern: 'spots', jaw: true },
+  eel:       { len: 1.05, hgt: 0.17, snout: 0.45, tail: 0.18, dorsal: 0.16, pattern: 'plain' },
+  catfish:   { len: 0.9, hgt: 0.34, snout: 0.12, tail: 0.55, dorsal: 0.4, pattern: 'spots', whiskers: true },
+  lanternfish:{ len: 0.72, hgt: 0.46, snout: 0.3, tail: 0.7, dorsal: 0.72, pattern: 'spots', horns: true },
+  rainveil:  { len: 0.9, hgt: 0.4, snout: 0.62, tail: 0.78, dorsal: 0.5, pattern: 'patches' },
 };
 
 function shade(hex, f) {
