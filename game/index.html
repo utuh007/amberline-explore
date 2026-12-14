@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amberline Explore — Walk, Boat, Fish the Lake</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎣</text></svg>">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #10222e;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif; color: #fff; }
+  #scene { position: fixed; inset: 0; }
+  canvas.webgl { display: block; }
+  .vignette { position: fixed; inset: 0; pointer-events: none; z-index: 3;
+    background: radial-gradient(ellipse at center, transparent 58%, rgba(10,18,28,.42) 100%); }
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+  .pill { background: rgba(13,28,40,.72); border: 1px solid rgba(255,255,255,.16);
+    border-radius: 999px; padding: 7px 14px; backdrop-filter: blur(6px);
+    box-shadow: 0 4px 18px rgba(0,0,0,.35); font-size: 14px; font-weight: 600; }
+  #topbar { position: absolute; top: 12px; left: 12px; right: 12px;
+    display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; }
+  #brand { border-radius: 16px; padding: 8px 16px 9px; }
+  #brand b { color: #ffd98a; letter-spacing: .06em; font-size: 17px; }
+  #brand small { display: block; color: #cfe3ee; font-size: 10px; letter-spacing: .18em; font-weight: 500; }
+  #quest { position: absolute; top: 86px; left: 12px; max-width: 340px; border-radius: 16px;
+    background: rgba(13,28,40,.72); border: 1px solid rgba(255,217,138,.35);
+    padding: 11px 15px; backdrop-filter: blur(6px); box-shadow: 0 4px 18px rgba(0,0,0,.35); }
+  #quest .tag { color: #ffd98a; font-size: 10px; letter-spacing: .22em; font-weight: 700; }
+  #questTitle { font-size: 16px; font-weight: 700; margin: 2px 0; }
+  #questText { font-size: 13px; color: #d7e7f0; line-height: 1.35; }
+  #questSteps { margin-top: 7px; font-size: 12px; color: #9fc0d4; line-height: 1.55; }
+  #questSteps .done { color: #8fe3a8; text-decoration: line-through; }
+  #questSteps .now { color: #fff; font-weight: 700; }
+  #compass { position: absolute; top: 68px; left: 50%; transform: translateX(-50%);
+    width: 300px; height: 30px; overflow: hidden; text-align: center; }
+  #compassStrip { position: absolute; top: 5px; left: 50%; white-space: nowrap;
+    font-size: 13px; letter-spacing: 26px; color: #cfe3ee; }
+  #compass b { position: absolute; left: 50%; top: 1px; transform: translateX(-50%); color: #ffd98a; }
+  #minimapWrap { position: absolute; right: 12px; top: 86px; width: 148px; height: 148px;
+    border-radius: 50%; overflow: hidden; border: 2px solid rgba(255,255,255,.35);
+    box-shadow: 0 6px 22px rgba(0,0,0,.45); background: #17384c; }
+  #minimap { width: 100%; height: 100%; }
+  #prompt { position: absolute; left: 50%; bottom: 118px; transform: translateX(-50%);
+    font-size: 16px; padding: 10px 22px; display: none; }
+  #prompt b { color: #ffd98a; }
+  #toast { position: absolute; left: 50%; top: 21%; transform: translateX(-50%) scale(.96);
+    background: linear-gradient(180deg, rgba(46,94,62,.92), rgba(28,66,44,.92));
+    border: 1px solid rgba(160,255,190,.5); border-radius: 16px; padding: 13px 26px;
+    font-size: 18px; font-weight: 700; opacity: 0; transition: all .3s; text-align: center;
+    box-shadow: 0 10px 34px rgba(0,0,0,.45); }
+  #toast.show { opacity: 1; transform: translateX(-50%) scale(1); }
+  #toast small { display: block; font-size: 13px; font-weight: 500; color: #c9f2d6; margin-top: 2px; }
+  #bottombar { position: absolute; left: 12px; right: 12px; bottom: 12px;
+    display: flex; gap: 8px; align-items: flex-end; justify-content: space-between; }
+  #controlsHint { font-size: 12.5px; color: #d7e7f0; border-radius: 14px; line-height: 1.5; }
+  #controlsHint b { color: #ffd98a; }
+  .btns { display: flex; gap: 8px; pointer-events: auto; }
+  button { pointer-events: auto; cursor: pointer; border: 1px solid rgba(255,255,255,.2);
+    background: rgba(13,28,40,.78); color: #fff; border-radius: 14px; padding: 11px 17px;
+    font: 600 14px "Segoe UI", system-ui, sans-serif; backdrop-filter: blur(6px); }
+  button:hover { background: rgba(34,64,88,.9); }
+  #actionBtn { background: linear-gradient(180deg, #ffb84d, #f08c1e); color: #40260a;
+    border: none; font-size: 17px; font-weight: 800; padding: 16px 30px; border-radius: 18px;
+    box-shadow: 0 8px 26px rgba(240,140,30,.45); min-width: 250px; }
+  #actionBtn:disabled { filter: grayscale(.5) brightness(.75); cursor: default; }
+  #meters { position: absolute; left: 50%; bottom: 104px; transform: translateX(-50%);
+    width: min(520px, 72vw); display: none; background: rgba(10,22,34,.78);
+    border: 1px solid rgba(255,255,255,.18); border-radius: 16px; padding: 12px 18px 14px;
+    backdrop-filter: blur(6px); }
+  #meterLabel { text-align: center; font-weight: 800; font-size: 16px; margin-bottom: 8px; }
+  .bar { height: 15px; border-radius: 999px; background: rgba(255,255,255,.16);
+    overflow: hidden; position: relative; margin-top: 6px; }
+  .bar > div { height: 100%; width: 0%; border-radius: 999px; transition: width .06s linear; }
+  #powerFill { background: linear-gradient(90deg, #57c7ff, #7ee08a 62%, #ffd166 82%, #ff6b5e); }
+  #catchFill { background: linear-gradient(90deg, #57c7ff, #8fe3a8); }
+  #tensionFill { background: linear-gradient(90deg, #7ee08a 55%, #ffd166 78%, #ff5147); }
+  .bar span { position: absolute; inset: 0; text-align: center; font-size: 10.5px;
+    font-weight: 800; letter-spacing: .14em; line-height: 15px; color: #10222e;
+    text-shadow: 0 1px 0 rgba(255,255,255,.5); }
+  .panel { position: fixed; inset: 0; z-index: 8; display: none; align-items: center;
+    justify-content: center; background: rgba(6,14,22,.45); pointer-events: auto; }
+  .panel.open { display: flex; }
+  .card { width: min(620px, 92vw); max-height: 86vh; overflow: auto; border-radius: 22px;
+    background: linear-gradient(180deg, rgba(22,44,62,.97), rgba(13,30,44,.97));
+    border: 1px solid rgba(255,255,255,.2); padding: 26px 30px;
+    box-shadow: 0 24px 70px rgba(0,0,0,.6); }
+  .card h1 { font-size: 30px; color: #ffd98a; letter-spacing: .02em; }
+  .card h2 { font-size: 21px; color: #ffd98a; margin-bottom: 8px; }
+  .card p { color: #d7e7f0; line-height: 1.55; font-size: 15px; margin: 8px 0; }
+  .card .keys { display: grid; grid-template-columns: auto 1fr; gap: 7px 16px; margin: 14px 0;
+    font-size: 14.5px; color: #d7e7f0; }
+  .card .keys b { color: #ffd98a; text-align: right; }
+  .card .big { display: block; width: 100%; margin-top: 16px; padding: 15px;
+    background: linear-gradient(180deg, #ffb84d, #f08c1e); color: #40260a; border: none;
+    font-size: 18px; font-weight: 800; border-radius: 16px; }
+  #journalGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+    gap: 10px; margin-top: 12px; }
+  .fishCell { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.13);
+    border-radius: 14px; padding: 11px; font-size: 13px; }
+  .fishCell .dot { width: 34px; height: 16px; border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
+    margin-bottom: 7px; }
+  .fishCell small { color: #9fc0d4; display: block; margin-top: 2px; }
+  .fishCell.locked { opacity: .45; }
+  #catchCard .card { text-align: center; width: min(440px, 92vw); }
+  #catchName { font-size: 30px; font-weight: 800; color: #fff; }
+  #catchRarity { letter-spacing: .24em; font-size: 12px; font-weight: 800; margin: 4px 0 10px; }
+  #catchStats { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 10px; }
+  #loading { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column;
+    gap: 12px; align-items: center; justify-content: center; background: #10222e; }
+  #loading b { color: #ffd98a; font-size: 26px; letter-spacing: .08em; }
+  #loading span { color: #9fc0d4; font-size: 14px; }
+  @media (max-width: 760px) {
+    #quest { max-width: 240px; top: 132px; } #minimapWrap { width: 104px; height: 104px; top: 132px; }
+    #compass { display: none; } #controlsHint { display: none; }
+    #actionBtn { min-width: 190px; font-size: 15px; }
+  }
+</style>
+</head>
+<body>
+<div id="scene"></div>
+<div class="vignette"></div>
+
+<div id="hud">
+  <div id="topbar">
+    <div class="pill" id="brand"><b>AMBERLINE EXPLORE</b><small>WALK · BOAT · FISH THE LAKE</small></div>
+    <div class="pill" id="coinsPill">🪙 0</div>
+    <div class="pill" id="levelPill">Lv 1 · Newcomer</div>
+    <div class="pill" id="clockPill">🌇 Dusk 18:20</div>
+    <div class="pill" id="placePill">📍 Amberline Dock</div>
+  </div>
+  <div id="compass" class="pill"><div id="compassStrip">N&nbsp;&nbsp;·&nbsp;&nbsp;E&nbsp;&nbsp;·&nbsp;&nbsp;S&nbsp;&nbsp;·&nbsp;&nbsp;W&nbsp;&nbsp;·&nbsp;&nbsp;N&nbsp;&nbsp;·&nbsp;&nbsp;E&nbsp;&nbsp;·&nbsp;&nbsp;S&nbsp;&nbsp;·&nbsp;&nbsp;W</div><b>▼</b></div>
+
+  <div id="quest">
+    <div class="tag">✦ LAKESIDE QUEST</div>
+    <div id="questTitle">First Cast</div>
+    <div id="questText">Walk to the end of the dock.</div>
+    <div id="questSteps"></div>
+  </div>
+
+  <div id="minimapWrap"><canvas id="minimap" width="296" height="296"></canvas></div>
+  <div id="toast"></div>
+  <div id="prompt" class="pill"></div>
+
+  <div id="meters">
+    <div id="meterLabel">Hold SPACE to charge your cast</div>
+    <div class="bar" id="powerBar"><div id="powerFill"></div><span>CAST POWER</span></div>
+    <div class="bar" id="catchBar" style="display:none"><div id="catchFill"></div><span>CATCH</span></div>
+    <div class="bar" id="tensionBar" style="display:none"><div id="tensionFill"></div><span>LINE TENSION</span></div>
+  </div>
+
+  <div id="bottombar">
+    <div class="pill" id="controlsHint">
+      <b>WASD</b> walk / steer &nbsp;<b>Shift</b> run &nbsp;<b>Mouse drag</b> camera &nbsp;<b>Wheel</b> zoom<br>
+      <b>E</b> boat &nbsp;<b>F</b> fish &nbsp;<b>Space</b> cast / strike / reel &nbsp;<b>J</b> journal &nbsp;<b>H</b> help
+    </div>
+    <button id="actionBtn">🎣 Walk to the dock end</button>
+    <div class="btns">
+      <button id="journalBtn">📖 Journal</button>
+      <button id="helpBtn">? Help</button>
+      <button id="soundBtn">🔊</button>
+      <button id="pauseBtn">⏸</button>
+    </div>
+  </div>
+</div>
+
+<div class="panel open" id="titlePanel">
+  <div class="card">
+    <h1>Amberline Explore</h1>
+    <p>A quiet lake at dusk, a wooden dock, a little boat, and fish worth finding.
+       Walk the shore, row out to the island, and complete the lakeside quest.</p>
+    <div class="keys">
+      <b>WASD / Arrows</b><span>Walk on land, steer the boat on water</span>
+      <b>Shift</b><span>Run</span>
+      <b>Mouse drag</b><span>Orbit the camera · wheel zooms</span>
+      <b>E</b><span>Board or leave the boat</span>
+      <b>F</b><span>Start fishing at a spot (dock, shore, island, boat)</span>
+      <b>Space</b><span>Hold to charge a cast, tap to strike, hold to reel</span>
+    </div>
+    <p>Follow the golden light marker. Your first quest: reach the end of the dock.</p>
+    <button class="big" id="startBtn">▶ Start exploring</button>
+  </div>
+</div>
+
+<div class="panel" id="journalPanel">
+  <div class="card">
+    <h2>📖 Catch Journal</h2>
+    <p id="journalSummary">No fish yet. The lake is waiting.</p>
+    <div id="journalGrid"></div>
+    <button class="big" data-close="journalPanel">Back to the lake</button>
+  </div>
+</div>
+
+<div class="panel" id="helpPanel">
+  <div class="card">
+    <h2>How to play</h2>
+    <div class="keys">
+      <b>Explore</b><span>Walk with WASD. The golden beam marks your quest goal; the minimap shows you, the boat, and fishing spots.</span>
+      <b>Boat</b><span>Stand beside the boat and press E. Steer with WASD, slow down near the island or dock, press E again to step ashore.</span>
+      <b>Fish</b><span>At a glowing spot press F. Hold Space to charge, release to cast. When BITE flashes, tap Space fast. Then hold Space to reel — but release when the fish surges or the line will snap.</span>
+      <b>Quest</b><span>Five steps take you from the dock to the island and back. Each catch earns coins and XP.</span>
+    </div>
+    <button class="big" data-close="helpPanel">Back to the lake</button>
+  </div>
+</div>
+
+<div class="panel" id="catchCard">
+  <div class="card">
+    <div style="font-size:15px;letter-spacing:.24em;color:#ffd98a;font-weight:800">YOU CAUGHT</div>
+    <div id="catchName">Brass Perch</div>
+    <div id="catchRarity">COMMON</div>
+    <p id="catchNote"></p>
+    <div id="catchStats"></div>
+    <button class="big" id="catchOk">Keep exploring</button>
+  </div>
+</div>
+
+<div id="loading"><b>AMBERLINE EXPLORE</b><span>Building the lake…</span></div>
+
+<script src="./vendor/three.min.js"></script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
