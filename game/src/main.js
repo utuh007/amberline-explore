@@ -408,6 +408,7 @@ function disembarkTarget() {
 }
 
 function boardBoat() {
+  angler.resetPose();
   state.mode = 'boat';
   state.boatSpeed = 0;
   audio.board();
@@ -417,6 +418,7 @@ function boardBoat() {
 function leaveBoat() {
   const target = disembarkTarget();
   if (!target) { toast('Too deep here', 'Row closer to the dock, island, or south shore.'); return; }
+  angler.resetPose();
   state.mode = 'explore';
   state.boatSpeed = 0;
   state.player.set(target.x, groundHeight(target.x, target.z), target.z);
@@ -491,6 +493,7 @@ function chooseCastFace(fromBoat) {
 
 function startFishing() {
   if (!canFishHere()) return;
+  angler.resetPose();
   const fromBoat = state.mode === 'boat';
   const face = chooseCastFace(fromBoat);
   const turnFrom = state.heading;
@@ -515,6 +518,7 @@ function startFishing() {
   refreshPrompt();
 }
 function stopFishing(returnMode) {
+  angler.resetPose();
   state.mode = returnMode || (state.fish?.fromBoat ? 'boat' : 'explore');
   state.fish = null;
   bobber.visible = false; shadowFish.visible = false; line.visible = false;
@@ -1111,6 +1115,7 @@ window.__game = {
   get boat() { return { x: state.boatPos.x, z: state.boatPos.z, speed: state.boatSpeed, heading: state.boatHeading }; },
   get quest() { return state.quest; },
   get fishPhase() { return state.fish?.phase || null; },
+  get fishState() { return state.fish ? { phase: state.fish.phase, progress: state.fish.progress, tension: state.fish.tension, surge: state.fish.surgeState } : null; },
   get catches() { return state.catches; },
   get heading() { return state.heading; },
   get face() { return state.fish ? { x: state.fish.face.x, z: state.fish.face.z } : null; },
@@ -1129,6 +1134,7 @@ window.__game = {
     return { left: hl.distanceTo(gl), right: hr.distanceTo(gr) };
   },
   groundHeight, disembarkTarget,
+  jointAngles: () => angler.jointAngles(),
   setBoat(x, z, heading = 0) {
     state.boatPos.set(x, 0, z); state.boatHeading = heading; state.boatSpeed = 0;
   },
