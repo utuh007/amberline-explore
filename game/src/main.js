@@ -3,7 +3,8 @@
 // every mode has an exit (E ashore, F/Esc stop fishing, respawn if somehow in deep water).
 
 import { buildWorld, populateWorld, groundHeight, isWalkable, isBoatWater,
-  placeName, SPAWN, DOCK, ISLAND, ISLETS, ALL_ISLANDS, REEDS, SPOTS } from './world.js';
+  placeName, riverDistance, SPAWN, DOCK, ISLAND, ISLETS, ALL_ISLANDS, REEDS, SPOTS,
+  NPC_POS, SHOP_POS, RIVER_PATH, RIVER_GATE, FALLS } from './world.js';
 import { buildAngler, buildBoat, buildFish, buildBobber } from './angler.js';
 import { drawFishPortrait } from './fishArt.js';
 import { LakeAudio } from './audio.js';
@@ -19,6 +20,12 @@ const SPECIES = [
   { id: 'sturgeon', name: 'Old Sturgeon', rarity: 'EPIC', color: '#5d6a72', fin: '#333e45', min: 6.0, max: 16.0, coins: 260, spots: ['deep'], note: 'Older than the dock, older than the cabin.' },
   { id: 'leviathan', name: 'Amber Leviathan', rarity: 'LEGENDARY', color: '#d99a2b', fin: '#8a5410', stripes: true, min: 12.0, max: 28.0, coins: 600, spots: ['deep', 'island'], note: 'The lake legend. Almost nobody believes you.' },
   { id: 'goby', name: 'Pebble Goby', rarity: 'COMMON', color: '#8a7a5c', fin: '#5c4f36', min: 0.15, max: 0.6, coins: 11, spots: ['dock', 'island', 'reeds'], note: 'Small, round, and unbothered by everything.' },
+  { id: 'darter', name: 'River Darter', rarity: 'COMMON', color: '#3fa7a0', fin: '#1e5f66', min: 0.2, max: 0.8, coins: 16, spots: ['river', 'falls'], note: 'It darts between the river stones like a teal arrow.' },
+  { id: 'salmon', name: 'Falls Salmon', rarity: 'UNCOMMON', color: '#c96f5a', fin: '#7d3a2a', min: 1.4, max: 5.2, coins: 58, spots: ['river', 'falls'], note: 'It leaps at the waterfall, certain it can fly.' },
+  { id: 'catfish', name: 'Stone Catfish', rarity: 'UNCOMMON', color: '#6b6257', fin: '#40382e', min: 1.8, max: 6.8, coins: 66, spots: ['river', 'reeds', 'falls'], note: 'Whiskers first, it reads the riverbed by touch.' },
+  { id: 'eel', name: 'Glass Eel', rarity: 'RARE', color: '#a8c8c0', fin: '#5f8a80', min: 0.7, max: 2.8, coins: 120, spots: ['river', 'falls'], nightOnly: true, note: 'Transparent as river glass; only moves after dark.' },
+  { id: 'lanternfish', name: 'Night Lanternfish', rarity: 'EPIC', color: '#3a4a8f', fin: '#ffd166', min: 1.0, max: 3.6, coins: 230, spots: ['deep', 'island', 'river', 'falls'], nightOnly: true, note: 'Its fins glow like lanterns under a night lake.' },
+  { id: 'rainveil', name: 'Rainveil Trout', rarity: 'EPIC', color: '#7a9cc4', fin: '#c96f8f', min: 1.2, max: 4.4, coins: 215, spots: ['river', 'falls', 'dock'], rainOnly: true, note: 'It rises only while rain stitches the surface.' },
 ];
 const RARITY_COLOR = { COMMON: '#b9c9d4', UNCOMMON: '#8fe3a8', RARE: '#6fc3ff', EPIC: '#c99aff', LEGENDARY: '#ffd166' };
 const QUESTS = [
@@ -26,9 +33,27 @@ const QUESTS = [
   { title: 'First Catch', text: 'Press F at the dock end and catch your first fish.', target: { x: 0, z: 18.5 } },
   { title: 'Row to Pine Island', text: 'Board the boat beside the dock (E) and row north-east to the island.', target: { x: ISLAND.x, z: ISLAND.z } },
   { title: 'Island Catch', text: 'Catch a fish at the island spot — from its shore or your boat.', target: { x: ISLAND.x - 6, z: ISLAND.z + 7 } },
-  { title: 'Home Before Dark', text: 'Row back and step onto the dock to finish the quest.', target: { x: 0, z: 24 } },
-  { title: 'Lake Legend', text: 'Quest complete! Free fish anywhere — try Reed Bay and open water.', target: null },
+  { title: 'Home Before Dark', text: 'Row back and step onto the dock.', target: { x: 0, z: 24 } },
+  { title: 'The River Gate', text: 'Row north-east through the gate into Willow River (map 2).', target: { x: RIVER_GATE.x, z: RIVER_GATE.z } },
+  { title: 'Falls Catch', text: 'Catch a Willow River fish — the waterfall pool hides the best ones.', target: { x: FALLS.x, z: FALLS.z + 6 } },
+  { title: 'Lake Legend', text: 'Quest complete! Free fish anywhere — lake, islets, river and falls.', target: null },
 ];
+// Keeper Mara's quest chain (cabin NPC), tracked beside the main quest.
+const NPC_QUESTS = [
+  { title: 'Meet Keeper Mara', text: 'Talk to Mara at the cabin (E).', target: NPC_POS },
+  { title: 'Mara: Amber Trout', text: 'Catch an Amber Trout, then bring word back to Mara.', target: NPC_POS },
+  { title: 'Mara: Night or Rain', text: 'Catch any fish at night or in rain, then return to Mara.', target: NPC_POS },
+  { title: 'Mara: Willow River', text: 'Reach Willow River through the north-east gate, then return.', target: { x: RIVER_GATE.x, z: RIVER_GATE.z } },
+  { title: 'Mara: River Species', text: 'Catch a fish in Willow River, then return to Mara.', target: NPC_POS },
+  { title: 'Mara: Lake Legend', text: 'Mara’s quests complete. The shop stays open (B).', target: null },
+];
+const SHOP_ITEMS = [
+  { id: 'rod', icon: '🎣', name: 'Rod tier', desc: 'Longer casts, steadier tension.', prices: [80, 180, 340] },
+  { id: 'bait', icon: '🪱', name: 'Bait quality', desc: 'Rarer fish bite sooner and more often.', prices: [60, 150, 300] },
+  { id: 'boat', icon: '🚤', name: 'Boat trim', desc: 'Faster rowing to islets and the river.', prices: [70, 170, 320] },
+  { id: 'reel', icon: '🧵', name: 'Reel & line', desc: 'Reel faster, surges strain the line less.', prices: [65, 160, 310] },
+];
+const SAVE_KEY = 'amberline-explore-save-v1';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -55,6 +80,18 @@ const audio = new LakeAudio();
 
 const angler = buildAngler();
 scene.add(angler.group);
+// Keeper Mara at the cabin shop: same human rig, rod hidden, warm hat tint.
+const npc = buildAngler();
+npc.rodGroup.visible = false;
+npc.group.traverse((o) => {
+  if (o.material && o.material.color) {
+    o.material = o.material.clone();
+    if (o.material.map) o.material.color.set(0xd8a0a8);
+  }
+});
+npc.group.position.set(NPC_POS.x, groundHeight(NPC_POS.x, NPC_POS.z), NPC_POS.z);
+npc.group.rotation.y = -0.5;
+scene.add(npc.group);
 const boat = buildBoat();
 scene.add(boat.group);
 const bobber = buildBobber();
@@ -121,6 +158,8 @@ const state = {
   coins: 0, xp: 0, level: 1, catches: 0,
   journal: {}, best: {},
   quest: 0, questFlags: {},
+  upgrades: { rod: 0, bait: 0, boat: 0, reel: 0 },
+  npcQuest: 0, npcFlags: {}, saveTimer: 0,
   fish: null, // fishing sub-state
   clockMin: 18 * 60 + 20,
   weather: 'sunny', weatherTimer: 110,
@@ -148,16 +187,163 @@ function setQuest(n) {
   audio.questDone();
   toast(n >= QUESTS.length - 1 ? '🏆 Quest complete!' : '✦ Quest updated', QUESTS[n].title);
   refreshQuestHud();
+  saveGame();
+}
+// ---- save / load (localStorage) ----------------------------------------------
+function saveGame() {
+  if (shot) return; // screenshot staging must stay deterministic
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify({
+      coins: state.coins, xp: state.xp, level: state.level, catches: state.catches,
+      journal: state.journal, best: state.best, quest: state.quest,
+      upgrades: state.upgrades, npcQuest: state.npcQuest, npcFlags: state.npcFlags,
+      clockMin: state.clockMin, weather: state.weather,
+      player: { x: state.player.x, z: state.player.z }, heading: state.heading,
+      boat: { x: state.boatPos.x, z: state.boatPos.z, heading: state.boatHeading },
+      mode: state.mode === 'boat' ? 'boat' : 'explore',
+    }));
+  } catch { /* storage unavailable: game still plays */ }
+}
+function loadSave() {
+  if (shot) return false;
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return false;
+    const d = JSON.parse(raw);
+    state.coins = d.coins | 0; state.xp = d.xp | 0;
+    state.level = Math.max(1, d.level | 0); state.catches = d.catches | 0;
+    state.journal = d.journal || {}; state.best = d.best || {};
+    state.quest = Math.min(QUESTS.length - 1, Math.max(0, d.quest | 0));
+    state.upgrades = { rod: 0, bait: 0, boat: 0, reel: 0, ...(d.upgrades || {}) };
+    state.npcQuest = Math.min(NPC_QUESTS.length - 1, Math.max(0, d.npcQuest | 0));
+    state.npcFlags = d.npcFlags || {};
+    if (Number.isFinite(d.clockMin)) state.clockMin = d.clockMin;
+    if (WEATHERS.includes(d.weather)) state.weather = d.weather;
+    if (d.boat && isBoatWater(d.boat.x, d.boat.z)) {
+      state.boatPos.set(d.boat.x, 0, d.boat.z);
+      state.boatHeading = d.boat.heading || 0;
+    }
+    if (d.player && isWalkable(d.player.x, d.player.z)) {
+      state.player.set(d.player.x, groundHeight(d.player.x, d.player.z), d.player.z);
+      state.heading = d.heading ?? state.heading;
+      if (d.mode === 'boat') state.mode = 'boat';
+    }
+    return true;
+  } catch { return false; }
+}
+function resetSave() {
+  try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ }
+  state.coins = 0; state.xp = 0; state.level = 1; state.catches = 0;
+  state.journal = {}; state.best = {}; state.quest = 0;
+  state.upgrades = { rod: 0, bait: 0, boat: 0, reel: 0 };
+  state.npcQuest = 0; state.npcFlags = {};
+  state.mode = 'explore';
+  state.player.set(SPAWN.x, groundHeight(SPAWN.x, SPAWN.z), SPAWN.z);
+  state.boatPos.set(5.6, 0, 24); state.boatHeading = 0; state.boatSpeed = 0;
+  refreshQuestHud(); refreshTopHud(); refreshPrompt();
+  toast('🗑️ Progress reset', 'A fresh morning at Amberline Lake.');
+}
+// ---- shop ---------------------------------------------------------------------
+function refreshShop() {
+  $('shopCoins').textContent = `Coins: 🪙 ${state.coins} · Lv ${state.level} ${levelTitle()}`;
+  $('shopItems').innerHTML = SHOP_ITEMS.map((item) => {
+    const lv = state.upgrades[item.id] || 0;
+    const price = item.prices[lv];
+    const pips = '●'.repeat(lv) + '○'.repeat(item.prices.length - lv);
+    const btn = price === undefined
+      ? '<button disabled>MAX</button>'
+      : `<button data-buy="${item.id}" ${state.coins < price ? 'disabled' : ''}>🪙 ${price}</button>`;
+    return `<div class="shopItem"><div class="ico">${item.icon}</div>
+      <div class="grow"><b>${item.name}</b> <span class="pips">${pips}</span>
+      <small>${item.desc}${price === undefined ? ' Fully upgraded.' : ` Next: tier ${lv + 1}.`}</small></div>
+      ${btn}</div>`;
+  }).join('');
+  document.querySelectorAll('[data-buy]').forEach((b) =>
+    b.addEventListener('click', () => buyUpgrade(b.dataset.buy)));
+}
+function buyUpgrade(id) {
+  const item = SHOP_ITEMS.find((i) => i.id === id);
+  const lv = state.upgrades[id] || 0;
+  const price = item?.prices[lv];
+  if (price === undefined) { toast('Already maxed', item.name); return false; }
+  if (state.coins < price) { toast('Not enough coins', `Need 🪙 ${price} for ${item.name}.`); return false; }
+  state.coins -= price;
+  state.upgrades[id] = lv + 1;
+  audio.caught();
+  toast(`${item.icon} ${item.name} tier ${lv + 1}!`, item.desc);
+  refreshShop(); refreshTopHud(); saveGame();
+  return true;
+}
+function nearNpc() {
+  return state.mode === 'explore'
+    && Math.hypot(state.player.x - NPC_POS.x, state.player.z - NPC_POS.z) < 4.2;
+}
+function nearShop() {
+  return state.mode === 'explore'
+    && Math.hypot(state.player.x - SHOP_POS.x, state.player.z - SHOP_POS.z) < 5.2;
+}
+function openShop() {
+  if (!nearShop() && !(state.mode === 'explore' && state.player.z > 34)) {
+    toast('🛒 Mara’s shop is at the cabin', 'Head to the south shore cabin, then press B.');
+    return;
+  }
+  refreshShop();
+  $('shopPanel').classList.add('open');
+  audio.click();
+}
+// ---- Keeper Mara dialog + quest chain ------------------------------------------
+function talkNpc() {
+  const q = state.npcQuest;
+  let text = '', reward = null;
+  const ready = {
+    1: state.npcFlags.trout, 2: state.npcFlags.nightRain,
+    3: state.npcFlags.river, 4: state.npcFlags.riverFish,
+  }[q];
+  if (q === 0) {
+    text = '“Welcome to Amberline! I keep the cabin, the shop, and every fish story worth hearing. Catch me an Amber Trout and I’ll make it worth your while. Coins buy better gear, mind.”';
+    state.npcQuest = 1;
+  } else if (ready) {
+    const rewards = { 1: [80, 40], 2: [120, 60], 3: [150, 70], 4: [260, 120] };
+    reward = rewards[q];
+    text = [
+      '', '“An Amber Trout! See how it flashes? Here — coins for your trouble. Next: fish at night or in rain. Different fish rise then.”',
+      '“Night water, rain rings — you fished the hard hours. Now row north-east through the river gate and see Willow River.”',
+      '“You found the river! Cliffs, falls, darters. Catch a river fish and tell me how it fought.”',
+      '“A Willow River fish! You’re a proper lake legend now. My shop stays open whenever you need gear.”',
+    ][q];
+    state.npcQuest = q + 1;
+    gainRewards(reward[0], reward[1]);
+  } else if (q >= NPC_QUESTS.length - 1) {
+    text = '“Legend! The lake, the river, the falls — all yours. Shop’s open if your coins are burning a hole.”';
+  } else {
+    text = [
+      '', '“Amber Trout, remember? Dock, island or open water. Golden-brown, flashes at dusk.”',
+      '“Wait for night or rain — press T or C if you’re impatient — then catch anything.”',
+      '“North-east shore, through the gate between the cliffs. Your boat fits, trust me.”',
+      '“Any Willow River fish will do. The falls pool hides salmon and stranger things.”',
+    ][q];
+  }
+  $('dialogText').textContent = text;
+  const next = NPC_QUESTS[state.npcQuest];
+  $('dialogQuest').textContent = reward
+    ? `Reward: 🪙 +${reward[0]} · ⭐ +${reward[1]} XP — Next: ${next.title}`
+    : `Quest: ${next.title} — ${next.text}`;
+  $('dialogPanel').classList.add('open');
+  audio.questDone();
+  refreshQuestHud(); refreshTopHud(); saveGame();
 }
 function refreshQuestHud() {
   const q = QUESTS[state.quest];
   $('questTitle').textContent = q.title;
   $('questText').textContent = q.text;
-  $('questSteps').innerHTML = QUESTS.slice(0, 5).map((s, i) =>
+  $('questSteps').innerHTML = QUESTS.slice(0, QUESTS.length - 1).map((s, i) =>
     `<div class="${i < state.quest ? 'done' : i === state.quest ? 'now' : ''}">${i < state.quest ? '✓' : i === state.quest ? '▸' : '·'} ${s.title}</div>`).join('');
-  if (q.target) {
+  const nq = NPC_QUESTS[state.npcQuest];
+  $('npcQuest').innerHTML = `<b>🧑 ${nq.title}:</b> ${nq.text}`;
+  const beamTarget = q.target || nq.target;
+  if (beamTarget) {
     world.beam.visible = world.beamGlow.visible = true;
-    world.beam.position.set(q.target.x, 8.5, q.target.z);
+    world.beam.position.set(beamTarget.x, 8.5, beamTarget.z);
   } else world.beam.visible = world.beamGlow.visible = false;
 }
 const WEATHERS = ['sunny', 'cloudy', 'rain', 'windy'];
@@ -248,9 +434,9 @@ function boatForward() {
 function updateBoat(dt, t) {
   const thrust = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
   const turn = (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0);
-  state.boatSpeed += thrust * 5.2 * dt;
+  state.boatSpeed += thrust * (5.2 + state.upgrades.boat * 1.15) * dt;
   state.boatSpeed -= state.boatSpeed * 0.55 * dt;
-  state.boatSpeed = THREE.MathUtils.clamp(state.boatSpeed, -2.6, 8.6);
+  state.boatSpeed = THREE.MathUtils.clamp(state.boatSpeed, -2.6 - state.upgrades.boat * 0.3, 8.6 + state.upgrades.boat * 1.7);
   if (Math.abs(state.boatSpeed) > 0.25) {
     state.boatHeading += turn * dt * 0.85 * Math.sign(state.boatSpeed)
       * Math.min(1, Math.abs(state.boatSpeed) / 3);
@@ -366,15 +552,21 @@ function canFishHere() {
   if (dist < 7.5) return true;
   if (Math.abs(state.player.x) <= DOCK.halfWidth && state.player.z < DOCK.zNear) return true;
   if (state.player.z < 39.5 && state.player.z >= 35.4) return true; // south shore
+  if (state.player.z < -56 && riverDistance(state.player.x, state.player.z) < 18) return true; // river bank
   for (const isl of ALL_ISLANDS) {
     if (Math.hypot(state.player.x - isl.x, state.player.z - isl.z) < isl.r) return true;
   }
   return false;
 }
 function currentSpotId() {
+  if (state.player.z < -146 && riverDistance(state.player.x, state.player.z) < 20) return 'falls';
+  if (state.player.z < -60 && riverDistance(state.player.x, state.player.z) < 20) return 'river';
   const { spot, dist } = nearestSpot();
   if (dist < 17) return spot.id;
   return state.mode === 'boat' ? 'deep' : 'dock';
+}
+function inRiver(x = state.player.x, z = state.player.z) {
+  return z < -64 && riverDistance(x, z) < 16;
 }
 function nearBoat() {
   return Math.hypot(state.player.x - state.boatPos.x, state.player.z - state.boatPos.z) < 4.4;
@@ -401,6 +593,14 @@ function disembarkTarget() {
   }
   // south beach at the boat's x
   if (b.z > 22) candidates.push({ x: THREE.MathUtils.clamp(b.x, -88, 88), z: 37.2 });
+  // generic dry rim around the hull (Willow River banks): nearest first,
+  // exactly where the boat stopped, never across the channel
+  for (let r = 3.2; r <= (b.z < -52 ? 12.5 : 9.5); r += 1.4) {
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * Math.PI * 2;
+      candidates.push({ x: b.x + Math.cos(a) * r, z: b.z + Math.sin(a) * r });
+    }
+  }
   const dry = candidates
     .filter((c) => isWalkable(c.x, c.z) && groundHeight(c.x, c.z) > 0.05)
     .sort((a, c) => Math.hypot(a.x - b.x, a.z - b.z) - Math.hypot(c.x - b.x, c.z - b.z));
@@ -430,14 +630,18 @@ function leaveBoat() {
 
 // ---- fishing ------------------------------------------------------------------
 function pickSpecies(spotId) {
-  const pool = SPECIES.filter((s) => s.spots.includes(spotId));
   const hour = ((state.clockMin / 60) % 24 + 24) % 24;
   const night = hour < 5.5 || hour >= 20.5;
+  const pool = SPECIES.filter((s) => s.spots.includes(spotId)
+    && (!s.nightOnly || night) && (!s.rainOnly || state.weather === 'rain'));
+  const tier = { COMMON: 0, UNCOMMON: 1, RARE: 2, EPIC: 3, LEGENDARY: 4 };
   const weights = pool.map((s) => {
     let w = { COMMON: 34, UNCOMMON: 20, RARE: 9, EPIC: 3.6, LEGENDARY: 0.9 }[s.rarity];
-    if (night && (s.id === 'carp' || s.id === 'leviathan' || s.id === 'koi')) w *= 2.6;
+    w *= Math.pow(1 + state.upgrades.bait * 0.5, tier[s.rarity]); // bait quality
+    if (night && (s.id === 'carp' || s.id === 'leviathan' || s.id === 'koi'
+      || s.nightOnly)) w *= 2.6;
     if (!night && hour > 8 && hour < 16 && (s.id === 'perch' || s.id === 'minnow')) w *= 1.7;
-    if (state.weather === 'rain' && (s.id === 'trout' || s.id === 'pike')) w *= 2.1;
+    if (state.weather === 'rain' && (s.id === 'trout' || s.id === 'pike' || s.rainOnly)) w *= 2.1;
     if (state.weather === 'windy' && s.id === 'tuna') w *= 1.9;
     return w;
   });
@@ -542,7 +746,7 @@ function setMeter(phase, label) {
 function releaseCast() {
   const f = state.fish;
   if (!f || f.phase !== 'charge') return;
-  const dist = 6.5 + f.power * 13.5;
+  const dist = 6.5 + f.power * (13.5 + state.upgrades.rod * 2.4);
   let target = state.player.clone().addScaledVector(f.face, dist);
   let d = dist;
   while (d > 4 && !isBoatWater(target.x, target.z)) {
@@ -605,7 +809,17 @@ function finishCatch() {
      <span class="pill">🪙 +${coins}</span><span class="pill">⭐ +${xp} XP</span>
      <span class="pill">📖 ${Object.keys(state.journal).length}/${SPECIES.length} species</span>`;
   const spotId = f.spotId;
+  const hourNow = ((state.clockMin / 60) % 24 + 24) % 24;
+  if (state.npcQuest === 1 && s.id === 'trout') state.npcFlags.trout = true;
+  if (state.npcQuest === 2 && (hourNow < 5.5 || hourNow >= 20.5 || state.weather === 'rain')) {
+    state.npcFlags.nightRain = true;
+  }
+  if (state.npcQuest === 4 && (spotId === 'river' || spotId === 'falls')) {
+    state.npcFlags.riverFish = true;
+  }
+  if (state.quest === 6 && (spotId === 'river' || spotId === 'falls')) setQuest(7);
   stopFishing();
+  saveGame();
   $('catchCard').classList.add('open');
   if (state.quest === 1) setQuest(2);
   else if (state.quest === 3 && (spotId === 'island' ||
@@ -659,7 +873,7 @@ function updateFishing(dt, t) {
       f.turnFrom = f.turnTo = a; f.turnT = 1;
       state.heading = a;
     }
-    const aimDist = f.phase === 'charge' ? 6.5 + f.power * 13.5 : 13;
+    const aimDist = f.phase === 'charge' ? 6.5 + f.power * (13.5 + state.upgrades.rod * 2.4) : 13 + state.upgrades.rod * 1.6;
     const target = state.player.clone().addScaledVector(f.face, aimDist);
     aimMarker.visible = true; aimDots.visible = true;
     aimMarker.position.set(target.x, 0.1, target.z);
@@ -690,7 +904,7 @@ function updateFishing(dt, t) {
     angler.setFishing('wait', 0);
     if (k >= 1) {
       f.phase = 'wait'; f.t = 0;
-      f.biteAt = 2.1 + rng() * 2.3;
+      f.biteAt = Math.max(0.9, (2.1 + rng() * 2.3) * (1 - state.upgrades.bait * 0.16));
       f.nibbled = false;
       shadowFish.traverse((o) => { if (o.material) { o.material.opacity = 0.42; o.material.color?.set?.(0x0a1c24); } });
       f.species = pickSpecies(f.spotId);
@@ -753,8 +967,10 @@ function updateFishing(dt, t) {
       spawnParticles(f.fishPos.x, 0.3, f.fishPos.z, 26, 2.0, 3.0);
     }
     if (space) {
-      f.tension += (f.surgeState === 'surge' ? 58 : 21) * dt;
-      f.progress += (f.surgeState === 'surge' ? 2.5 : 10.5) * dt;
+      f.tension += (f.surgeState === 'surge' ? 58 : 21)
+        * (1 - state.upgrades.rod * 0.09 - state.upgrades.reel * 0.1) * dt;
+      f.progress += (f.surgeState === 'surge' ? 2.5 : 10.5)
+        * (1 + state.upgrades.reel * 0.18) * dt;
       if (rng() > 0.72) audio.reelTick();
     } else {
       f.tension -= 42 * dt;
@@ -826,9 +1042,11 @@ function refreshPrompt() {
   let text = '', action = '';
   if (state.mode === 'title') { prompt.style.display = 'none'; btn.textContent = '🎣 Start exploring'; return; }
   if (state.mode === 'explore') {
-    if (nearBoat()) { text = '<b>E</b> — Board the boat'; action = '🚤 Board the boat (E)'; }
+    if (nearNpc()) { text = '<b>E</b> — Talk to Keeper Mara · <b>B</b> — Shop'; action = '🧑 Talk to Mara (E)'; }
+    else if (nearShop()) { text = '<b>B</b> — Mara’s tackle shop'; action = '🛒 Open shop (B)'; }
+    else if (nearBoat()) { text = '<b>E</b> — Board the boat'; action = '🚤 Board the boat (E)'; }
     else if (canFishHere()) { text = '<b>F</b> — Fish here'; action = '🎣 Fish here (F)'; }
-    else action = state.quest < 5 ? `✦ ${QUESTS[state.quest].title}` : '🎣 Explore & fish';
+    else action = state.quest < QUESTS.length - 1 ? `✦ ${QUESTS[state.quest].title}` : '🎣 Explore & fish';
   } else if (state.mode === 'boat') {
     if (Math.abs(state.boatSpeed) >= 0.85) action = '🚤 Rowing… slow down to fish';
     else if (disembarkTarget()) { text = '<b>E</b> — Step ashore · <b>F</b> — Fish from the boat'; action = '🎣 Fish from the boat (F)'; }
@@ -846,7 +1064,7 @@ function refreshPrompt() {
 
 function drawMinimap() {
   const cv = $('minimap'), ctx = cv.getContext('2d');
-  const S = cv.width, SC = 1.02, map = (x, z) => [S / 2 + x * SC, S / 2 + (z + 16) * SC];
+  const S = cv.width, SC = 0.8, map = (x, z) => [S / 2 + (x - 16) * SC, S / 2 + (z + 54) * SC];
   ctx.clearRect(0, 0, S, S);
   ctx.fillStyle = '#2a5d74'; ctx.fillRect(0, 0, S, S);
   ctx.fillStyle = '#4a7a38';
@@ -864,14 +1082,26 @@ function drawMinimap() {
   ctx.fillStyle = '#8a5a33';
   const [dx, dy] = map(0, DOCK.zFar), [, dy2] = map(0, DOCK.zNear);
   ctx.fillRect(dx - 3, dy, 6, dy2 - dy);
+  // Willow River channel + cabin/shop marker
+  ctx.strokeStyle = '#2a5d74'; ctx.lineWidth = 13; ctx.lineCap = 'round';
+  ctx.beginPath();
+  RIVER_PATH.forEach((pt, i) => {
+    const [rx2, ry2] = map(pt.x, pt.z);
+    if (i === 0) ctx.moveTo(rx2, ry2); else ctx.lineTo(rx2, ry2);
+  });
+  ctx.stroke();
+  ctx.fillStyle = '#8fe3a8';
+  const [cx2, cy2] = map(NPC_POS.x, NPC_POS.z);
+  ctx.beginPath(); ctx.arc(cx2, cy2, 5.5, 0, 6.3); ctx.fill();
   ctx.fillStyle = '#ffd166';
   for (const s of SPOTS) {
     const [sx, sy] = map(s.x, s.z);
     ctx.beginPath(); ctx.arc(sx, sy, 4.5, 0, 6.3); ctx.fill();
   }
   const q = QUESTS[state.quest];
-  if (q.target) {
-    const [qx, qy] = map(q.target.x, q.target.z);
+  const qTarget = q.target || NPC_QUESTS[state.npcQuest].target;
+  if (qTarget) {
+    const [qx, qy] = map(qTarget.x, qTarget.z);
     ctx.strokeStyle = '#ffd98a'; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.arc(qx, qy, 9 + Math.sin(performance.now() * 0.005) * 2.5, 0, 6.3); ctx.stroke();
   }
@@ -914,7 +1144,9 @@ function pressAction() {
   if (state.mode === 'title') { startGame(); return; }
   if (state.paused) return;
   if (state.mode === 'explore') {
-    if (nearBoat()) boardBoat();
+    if (nearNpc()) talkNpc();
+    else if (nearShop()) openShop();
+    else if (nearBoat()) boardBoat();
     else if (canFishHere()) startFishing();
   } else if (state.mode === 'boat') {
     if (canFishHere()) startFishing();
@@ -927,7 +1159,8 @@ function startGame() {
   state.mode = 'explore';
   $('titlePanel').classList.remove('open');
   audio.ensure(); audio.startAmbience(); audio.click();
-  toast('🌅 Amberline Lake', QUESTS[state.quest].text);
+  toast(hadSave ? '🌅 Welcome back to Amberline' : '🌅 Amberline Lake',
+    hadSave ? 'Progress restored. ' + QUESTS[state.quest].text : QUESTS[state.quest].text);
   refreshPrompt();
 }
 
@@ -953,9 +1186,15 @@ addEventListener('keydown', (e) => {
     toast(WEATHER_LABEL[state.weather], 'Weather changed (C). Time of day with T.');
   }
   if (e.code === 'KeyJ') { refreshJournal(); $('journalPanel').classList.toggle('open'); }
+  if (e.code === 'KeyB') {
+    if ($('shopPanel').classList.contains('open')) $('shopPanel').classList.remove('open');
+    else openShop();
+  }
   if (e.code === 'KeyH') $('helpPanel').classList.toggle('open');
   if (e.code === 'KeyP' || e.code === 'Escape') {
     if ($('journalPanel').classList.contains('open')) $('journalPanel').classList.remove('open');
+    else if ($('shopPanel').classList.contains('open')) $('shopPanel').classList.remove('open');
+    else if ($('dialogPanel').classList.contains('open')) $('dialogPanel').classList.remove('open');
     else if ($('helpPanel').classList.contains('open')) $('helpPanel').classList.remove('open');
     else if (e.code === 'Escape' && state.mode === 'fishing' && state.fish?.phase === 'aim') stopFishing();
     else togglePause();
@@ -963,7 +1202,8 @@ addEventListener('keydown', (e) => {
   }
   if (state.paused) return;
   if (e.code === 'KeyE') {
-    if (state.mode === 'explore' && nearBoat()) boardBoat();
+    if (state.mode === 'explore' && nearNpc()) talkNpc();
+    else if (state.mode === 'explore' && nearBoat()) boardBoat();
     else if (state.mode === 'boat') leaveBoat();
   }
   if (e.code === 'KeyF') {
@@ -1009,6 +1249,9 @@ addEventListener('pointerup', () => {
 });
 $('startBtn').addEventListener('click', startGame);
 $('journalBtn').addEventListener('click', () => { refreshJournal(); $('journalPanel').classList.add('open'); });
+$('shopBtn').addEventListener('click', openShop);
+$('resetSaveBtn').addEventListener('click', () => { resetSave(); $('helpPanel').classList.remove('open'); });
+addEventListener('beforeunload', saveGame);
 $('helpBtn').addEventListener('click', () => $('helpPanel').classList.add('open'));
 $('catchOk').addEventListener('click', () => {
   $('catchCard').classList.remove('open');
@@ -1035,42 +1278,47 @@ function stageShot(name) {
   state.mode = 'explore';
   if (name === 'explore') {
     state.clockMin = 7.6 * 60; state.weather = 'sunny';
-    // wide lake view: dock foreground, islets and island across the water
-    state.player.set(0, DOCK.deckY, 24); state.heading = Math.PI;
-    state.camYaw = 0.42; state.camPitch = 0.34; state.camDist = 17;
-    state.quest = 0;
+    // cabin yard: Keeper Mara, her shop stall, upgrade panel open
+    state.player.set(-6.4, groundHeight(-6.4, 45.2), 45.2); state.heading = -0.78;
+    state.camYaw = 2.36; state.camPitch = 0.3; state.camDist = 12.5;
+    state.quest = 5; state.npcQuest = 1; state.coins = 420; state.level = 3;
+    state.upgrades = { rod: 1, bait: 1, boat: 0, reel: 1 };
+    state.catches = 9;
+    state.journal = { perch: 3, trout: 2, darter: 2, salmon: 1, rainveil: 1 };
+    state.best = { perch: 0.9, trout: 1.8, darter: 0.5, salmon: 3.1, rainveil: 2.6 };
+    refreshShop(); // stall + Mara in frame; panel itself is one B press away
   } else if (name === 'boat') {
     state.clockMin = 12.4 * 60; state.weather = 'sunny';
     state.mode = 'boat';
-    state.boatPos.set(16, 0, -18); state.boatHeading = -0.55; state.boatSpeed = 3.6;
+    state.boatPos.set(88, 0, -122); state.boatHeading = 0.35; state.boatSpeed = 3.6;
     state.rowPhase = 1.35; // mid-pull: blades in the water, arms drawing in
-    state.player.set(16.2, 0.24, -17.7); state.heading = state.boatHeading + Math.PI;
-    state.quest = 2; state.coins = 64; state.level = 2;
+    state.player.set(88.2, 0.24, -121.7); state.heading = state.boatHeading + Math.PI;
+    state.quest = 6; state.npcQuest = 4; state.coins = 264; state.level = 3;
     boat.group.position.set(state.boatPos.x, 0, state.boatPos.z);
     boat.group.rotation.y = state.boatHeading;
-    state.camYaw = state.boatHeading + 1.15; state.camPitch = 0.34; state.camDist = 11.5;
+    state.camYaw = state.boatHeading + 2.8; state.camPitch = 0.38; state.camDist = 10.5;
   } else if (name === 'reel') {
-    state.clockMin = 18.4 * 60; state.weather = 'sunny';
-    // catch card with the species portrait, trophy fish beside the angler
-    state.player.set(0, DOCK.deckY, 20.5); state.heading = Math.PI;
-    state.quest = 2; state.coins = 148; state.level = 2; state.catches = 3;
-    state.journal = { perch: 2, tuna: 1 };
-    state.best = { perch: 0.9, tuna: 5.8 };
-    const s = SPECIES[5];
+    state.clockMin = 18.4 * 60; state.weather = 'rain';
+    // rain-only species catch card on the falls bank, trophy fish beside angler
+    state.player.set(78, groundHeight(78, -152), -152); state.heading = 1.1;
+    state.quest = 6; state.npcQuest = 4; state.coins = 348; state.level = 3; state.catches = 11;
+    state.journal = { perch: 3, trout: 2, darter: 2, salmon: 1, catfish: 1, rainveil: 1, eel: 1 };
+    state.best = { perch: 0.9, trout: 1.8, darter: 0.5, salmon: 3.1, catfish: 2.9, rainveil: 2.6, eel: 1.4 };
+    const s = SPECIES.find((sp) => sp.id === 'rainveil');
     drawFishPortrait($('catchFish'), s);
     $('catchName').textContent = s.name;
     $('catchRarity').textContent = s.rarity;
     $('catchRarity').style.color = RARITY_COLOR[s.rarity];
     $('catchNote').textContent = s.note;
     $('catchStats').innerHTML =
-      '<span class="pill">⚖️ 5.80 kg</span><span class="pill">🪙 +92</span>' +
-      '<span class="pill">⭐ +50 XP</span><span class="pill">📖 2/10 species</span>';
+      '<span class="pill">⚖️ 2.60 kg</span><span class="pill">🪙 +168</span>' +
+      '<span class="pill">⭐ +77 XP</span><span class="pill">📖 7/16 species</span>';
     $('catchCard').classList.add('open');
     trophyFish = buildFish(s, 1.05);
-    trophyFish.position.set(1.7, 1.3, 18.2);
+    trophyFish.position.set(79.6, 1.5, -154.2);
     trophyFish.rotation.y = Math.PI + 0.7;
     scene.add(trophyFish);
-    state.camYaw = 0.5; state.camPitch = 0.34; state.camDist = 11;
+    state.camYaw = 4.25; state.camPitch = 0.34; state.camDist = 11;
   } else if (name === 'island') {
     state.clockMin = 21.6 * 60; state.weather = 'cloudy';
     // fishing from the boat beside a small islet, body facing the cast side
@@ -1082,9 +1330,13 @@ function stageShot(name) {
     state.camYaw = state.boatHeading + 2.2; state.camPitch = 0.36; state.camDist = 12;
     boat.group.position.set(state.boatPos.x, 0, state.boatPos.z);
     boat.group.rotation.y = state.boatHeading;
-    state.quest = 3; state.coins = 212; state.level = 3; state.catches = 4;
-    state.journal = { perch: 2, trout: 1, carp: 1 };
-    state.best = { perch: 0.9, trout: 1.8, carp: 3.4 };
+    state.quest = 6; state.npcQuest = 4; state.coins = 512; state.level = 4; state.catches = 14;
+    state.journal = { perch: 3, trout: 2, carp: 1, darter: 2, salmon: 1, catfish: 1,
+      eel: 1, lanternfish: 1, rainveil: 1, koi: 1 };
+    state.best = { perch: 0.9, trout: 1.8, carp: 3.4, darter: 0.5, salmon: 3.1,
+      catfish: 2.9, eel: 1.4, lanternfish: 2.2, rainveil: 2.6, koi: 2.8 };
+    refreshJournal();
+    $('journalPanel').classList.add('open');
     startFishing();
     const f = state.fish;
     f.phase = 'reel'; f.frozen = true; f.species = SPECIES[6]; f.weight = 3.1;
@@ -1123,6 +1375,12 @@ window.__game = {
   get clockMin() { return state.clockMin; },
   get weather() { return state.weather; },
   get aimVisible() { return aimMarker.visible; },
+  get coins() { return state.coins; },
+  get upgrades() { return { ...state.upgrades }; },
+  get npcQuest() { return state.npcQuest; },
+  get speciesCount() { return SPECIES.length; },
+  buyUpgrade, talkNpc, openShop, saveGame, loadSave, resetSave, pickSpecies,
+  riverDistance, inRiver, nearNpc, nearShop,
   gripDistances() {
     boat.group.updateMatrixWorld(true);
     const gl = new THREE.Vector3(), gr = new THREE.Vector3();
@@ -1160,6 +1418,11 @@ window.__game = {
 };
 
 // ---- main loop -------------------------------------------------------------------
+const hadSave = loadSave();
+if (state.mode === 'boat') {
+  state.player.set(state.boatPos.x, 0.1, state.boatPos.z);
+  state.heading = state.boatHeading + Math.PI;
+}
 applyEnvironment();
 refreshQuestHud(); refreshTopHud(); refreshPrompt();
 angler.group.position.copy(state.player);
@@ -1209,11 +1472,30 @@ function loop(now) {
       && Math.abs(state.player.x) < 3.2 && state.player.z < 34 && state.player.z > DOCK.zFar) {
     setQuest(5); gainRewards(150, 90);
   }
-  const questTarget = QUESTS[state.quest].target;
+  const questTarget = QUESTS[state.quest].target || NPC_QUESTS[state.npcQuest].target;
   if (questTarget) {
     const near = Math.hypot(state.player.x - questTarget.x, state.player.z - questTarget.z) < 4.5;
     world.beam.visible = world.beamGlow.visible = !near;
+    world.beam.position.set(questTarget.x, 8.5, questTarget.z);
   }
+  // Willow River arrival (main quest + Mara chain)
+  if (inRiver() || inRiver(state.boatPos.x, state.boatPos.z)) {
+    if (state.quest === 5) setQuest(6);
+    if (state.npcQuest === 3 && !state.npcFlags.river) {
+      state.npcFlags.river = true;
+      toast('🌿 Willow River', 'Return to Mara at the cabin when you are ready.');
+      saveGame();
+    }
+  }
+  // Mara idles by the shop and turns toward you when close
+  npc.setIdle(t + 2.3);
+  npc.rodGroup.visible = false;
+  if (Math.hypot(state.player.x - NPC_POS.x, state.player.z - NPC_POS.z) < 9) {
+    npc.group.rotation.y = angleLerp(npc.group.rotation.y,
+      Math.atan2(state.player.x - NPC_POS.x, state.player.z - NPC_POS.z), dt * 3);
+  }
+  state.saveTimer += dt;
+  if (state.saveTimer > 6 && state.mode !== 'title') { state.saveTimer = 0; saveGame(); }
   if (trophyFish) {
     trophyFish.rotation.y += dt * 1.6;
     trophyFish.position.y = 1.25 + Math.sin(t * 3.4) * 0.14;
