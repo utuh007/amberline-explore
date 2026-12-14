@@ -73,6 +73,23 @@ const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: 0xf4f7
 line.visible = false; line.frustumCulled = false;
 scene.add(line);
 
+// cast aim indicator: a ring on the water where the cast will land, with a
+// dotted guide from the angler — WASD rotates it before casting
+const aimMarker = new THREE.Mesh(new THREE.RingGeometry(0.85, 1.12, 36),
+  new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.9,
+    side: THREE.DoubleSide, depthWrite: false }));
+aimMarker.rotation.x = -Math.PI / 2;
+aimMarker.renderOrder = 5;
+aimMarker.visible = false;
+scene.add(aimMarker);
+const aimDotGeo = new THREE.BufferGeometry();
+aimDotGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(14 * 3), 3));
+const aimDots = new THREE.Points(aimDotGeo, new THREE.PointsMaterial({
+  color: 0xffd98a, size: 0.3, transparent: true, opacity: 0.9, depthWrite: false }));
+aimDots.frustumCulled = false;
+aimDots.visible = false;
+scene.add(aimDots);
+
 // splash / wake particles
 const PMAX = 420;
 const pGeo = new THREE.BufferGeometry();
@@ -106,6 +123,7 @@ const state = {
   quest: 0, questFlags: {},
   fish: null, // fishing sub-state
   clockMin: 18 * 60 + 20,
+  weather: 'sunny', weatherTimer: 110,
   toastTimer: 0,
 };
 const keys = {};
@@ -142,12 +160,26 @@ function refreshQuestHud() {
     world.beam.position.set(q.target.x, 8.5, q.target.z);
   } else world.beam.visible = world.beamGlow.visible = false;
 }
+const WEATHERS = ['sunny', 'cloudy', 'rain', 'windy'];
+const WEATHER_LABEL = { sunny: '☀️ Sunny', cloudy: '⛅ Cloudy', rain: '🌧️ Rain', windy: '🌬️ Windy' };
+function dayPhaseLabel(hour) {
+  if (hour < 5.5 || hour >= 21) return '🌙 Night';
+  if (hour < 8.5) return '🌅 Morning';
+  if (hour < 16.5) return '☀️ Midday';
+  if (hour < 19.8) return '🌇 Dusk';
+  return '🌆 Evening';
+}
+function applyEnvironment() {
+  worldCtx.setEnvironment(state.clockMin, state.weather);
+  audio.setRain?.(state.weather === 'rain');
+}
 function refreshTopHud() {
   $('coinsPill').textContent = `🪙 ${state.coins}`;
   $('levelPill').textContent = `Lv ${state.level} · ${levelTitle()}`;
-  const hh = String(Math.floor(state.clockMin / 60) % 24).padStart(2, '0');
+  const hour = ((state.clockMin / 60) % 24 + 24) % 24;
+  const hh = String(Math.floor(hour)).padStart(2, '0');
   const mm = String(Math.floor(state.clockMin % 60)).padStart(2, '0');
-  $('clockPill').textContent = `🌇 Dusk ${hh}:${mm}`;
+  $('clockPill').textContent = `${dayPhaseLabel(hour)} ${hh}:${mm} · ${WEATHER_LABEL[state.weather]}`;
   $('placePill').textContent = `📍 ${placeName(state.player.x, state.player.z, state.mode)}`;
 }
 
@@ -270,6 +302,14 @@ function updateBoat(dt, t) {
   angler.group.position.copy(state.player);
   angler.group.rotation.y = state.heading;
   angler.setSit(t, rowing, state.rowPhase, boat.group);
+  // glue palms to the oar handles for the whole stroke (CCD reach)
+  boat.group.updateMatrixWorld(true);
+  const gripL = new THREE.Vector3(), gripR = new THREE.Vector3();
+  // rower faces the stern, so their left hand holds the starboard oar
+  boat.oars[1].userData.grip.getWorldPosition(gripL);
+  boat.oars[0].userData.grip.getWorldPosition(gripR);
+  angler.reachHand(angler.armL, gripL);
+  angler.reachHand(angler.armR, gripR);
   if (state.quest === 2 && Math.hypot(state.boatPos.x - ISLAND.x, state.boatPos.z - ISLAND.z) < 20) setQuest(3);
 }
 
@@ -306,7 +346,7 @@ function updateCamera(dt) {
   pos.y = Math.max(pos.y, 1.1);
   camera.position.lerp(pos, Math.min(1, dt * 7));
   camera.lookAt(target.x, target.y, target.z);
-  worldCtx.sun.position.set(target.x - 55, 34, target.z - 82);
+  worldCtx.sun.position.copy(target).addScaledVector(worldCtx.env.sunDir, 115);
   worldCtx.sun.target.position.copy(target);
 }
 
@@ -389,7 +429,16 @@ function leaveBoat() {
 // ---- fishing ------------------------------------------------------------------
 function pickSpecies(spotId) {
   const pool = SPECIES.filter((s) => s.spots.includes(spotId));
-  const weights = pool.map((s) => ({ COMMON: 34, UNCOMMON: 20, RARE: 9, EPIC: 3.6, LEGENDARY: 0.9 }[s.rarity]));
+  const hour = ((state.clockMin / 60) % 24 + 24) % 24;
+  const night = hour < 5.5 || hour >= 20.5;
+  const weights = pool.map((s) => {
+    let w = { COMMON: 34, UNCOMMON: 20, RARE: 9, EPIC: 3.6, LEGENDARY: 0.9 }[s.rarity];
+    if (night && (s.id === 'carp' || s.id === 'leviathan' || s.id === 'koi')) w *= 2.6;
+    if (!night && hour > 8 && hour < 16 && (s.id === 'perch' || s.id === 'minnow')) w *= 1.7;
+    if (state.weather === 'rain' && (s.id === 'trout' || s.id === 'pike')) w *= 2.1;
+    if (state.weather === 'windy' && s.id === 'tuna') w *= 1.9;
+    return w;
+  });
   let roll = rng() * weights.reduce((a, b) => a + b, 0);
   for (let i = 0; i < pool.length; i++) { roll -= weights[i]; if (roll <= 0) return pool[i]; }
   return pool[0];
@@ -469,6 +518,7 @@ function stopFishing(returnMode) {
   state.mode = returnMode || (state.fish?.fromBoat ? 'boat' : 'explore');
   state.fish = null;
   bobber.visible = false; shadowFish.visible = false; line.visible = false;
+  aimMarker.visible = false; aimDots.visible = false;
   $('meters').style.display = 'none';
   refreshPrompt();
 }
@@ -477,7 +527,7 @@ function setMeter(phase, label) {
   $('catchBar').style.display = phase === 'reel' ? 'block' : 'none';
   $('tensionBar').style.display = phase === 'reel' ? 'block' : 'none';
   $('meterLabel').textContent = label || {
-    aim: 'Hold SPACE to charge your cast',
+    aim: 'WASD aim your cast · hold SPACE to charge',
     charge: 'Release SPACE to cast!',
     flying: 'Cast away…',
     wait: 'Watch the bobber…',
@@ -593,6 +643,31 @@ function updateFishing(dt, t) {
   const ease = f.turnT * f.turnT * (3 - 2 * f.turnT);
   state.heading = angleLerp(f.turnFrom, f.turnTo, ease);
   const space = keys.Space;
+  // Before casting (aim or charge), WASD steers the cast direction: A/D
+  // swing the aim, W/S trim it the other way. Body, rod and the aim ring
+  // all follow, on the bank and from the boat alike.
+  if (f.phase === 'aim' || f.phase === 'charge') {
+    const turn = ((keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0)) * 1.55
+      + ((keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0)) * 0.75;
+    if (turn) {
+      const a = Math.atan2(f.face.x, f.face.z) + turn * dt;
+      f.face.set(Math.sin(a), 0, Math.cos(a));
+      f.turnFrom = f.turnTo = a; f.turnT = 1;
+      state.heading = a;
+    }
+    const aimDist = f.phase === 'charge' ? 6.5 + f.power * 13.5 : 13;
+    const target = state.player.clone().addScaledVector(f.face, aimDist);
+    aimMarker.visible = true; aimDots.visible = true;
+    aimMarker.position.set(target.x, 0.1, target.z);
+    aimMarker.scale.setScalar(1 + Math.sin(t * 4) * 0.12);
+    const dp = aimDotGeo.attributes.position;
+    for (let i = 0; i < 14; i++) {
+      const k = (i + 1) / 15;
+      const p = state.player.clone().lerp(target, k);
+      dp.setXYZ(i, p.x, 0.35 + Math.sin(k * Math.PI) * 1.5, p.z);
+    }
+    dp.needsUpdate = true;
+  } else { aimMarker.visible = false; aimDots.visible = false; }
   if (f.phase === 'aim') {
     angler.setFishing('aim', 0);
     if (space) { f.phase = 'charge'; f.power = 0; f.chargeDir = 1; setMeter('charge'); refreshPrompt(); }
@@ -860,6 +935,19 @@ addEventListener('keydown', (e) => {
   audio.ensure();
   if (state.mode === 'title' && (e.code === 'Space' || e.code === 'Enter')) { startGame(); return; }
   if (e.code === 'KeyM') toggleMute();
+  if (e.code === 'KeyT') { // jump the clock: morning -> midday -> dusk -> night
+    const hour = ((state.clockMin / 60) % 24 + 24) % 24;
+    const next = [7, 12.5, 18.4, 22.5].find((h) => h > hour + 0.2) ?? 7;
+    state.clockMin = next * 60;
+    applyEnvironment(); refreshTopHud();
+    toast(dayPhaseLabel(next), 'Time of day changed (T). Weather with C.');
+  }
+  if (e.code === 'KeyC') { // cycle weather
+    state.weather = WEATHERS[(WEATHERS.indexOf(state.weather) + 1) % WEATHERS.length];
+    state.weatherTimer = 110;
+    applyEnvironment(); refreshTopHud();
+    toast(WEATHER_LABEL[state.weather], 'Weather changed (C). Time of day with T.');
+  }
   if (e.code === 'KeyJ') { refreshJournal(); $('journalPanel').classList.toggle('open'); }
   if (e.code === 'KeyH') $('helpPanel').classList.toggle('open');
   if (e.code === 'KeyP' || e.code === 'Escape') {
@@ -942,11 +1030,13 @@ function stageShot(name) {
   $('titlePanel').classList.remove('open');
   state.mode = 'explore';
   if (name === 'explore') {
+    state.clockMin = 7.6 * 60; state.weather = 'sunny';
     // wide lake view: dock foreground, islets and island across the water
     state.player.set(0, DOCK.deckY, 24); state.heading = Math.PI;
     state.camYaw = 0.42; state.camPitch = 0.34; state.camDist = 17;
     state.quest = 0;
   } else if (name === 'boat') {
+    state.clockMin = 12.4 * 60; state.weather = 'sunny';
     state.mode = 'boat';
     state.boatPos.set(16, 0, -18); state.boatHeading = -0.55; state.boatSpeed = 3.6;
     state.rowPhase = 1.35; // mid-pull: blades in the water, arms drawing in
@@ -956,6 +1046,7 @@ function stageShot(name) {
     boat.group.rotation.y = state.boatHeading;
     state.camYaw = state.boatHeading + 1.15; state.camPitch = 0.34; state.camDist = 11.5;
   } else if (name === 'reel') {
+    state.clockMin = 18.4 * 60; state.weather = 'sunny';
     // catch card with the species portrait, trophy fish beside the angler
     state.player.set(0, DOCK.deckY, 20.5); state.heading = Math.PI;
     state.quest = 2; state.coins = 148; state.level = 2; state.catches = 3;
@@ -977,6 +1068,7 @@ function stageShot(name) {
     scene.add(trophyFish);
     state.camYaw = 0.5; state.camPitch = 0.34; state.camDist = 11;
   } else if (name === 'island') {
+    state.clockMin = 21.6 * 60; state.weather = 'cloudy';
     // fishing from the boat beside a small islet, body facing the cast side
     state.mode = 'boat';
     state.boatPos.set(ISLETS[1].x - 13, 0, ISLETS[1].z + 6);
@@ -1003,6 +1095,7 @@ function stageShot(name) {
     setMeter('reel', 'Hold SPACE to reel — release on surge!');
     $('catchFill').style.width = '52%'; $('tensionFill').style.width = '44%';
   }
+  applyEnvironment();
   refreshQuestHud(); refreshTopHud(); refreshPrompt(); drawMinimap();
   const camTarget = state.mode === 'boat' ? state.boatPos : state.player;
   camera.position.set(
@@ -1022,6 +1115,19 @@ window.__game = {
   get heading() { return state.heading; },
   get face() { return state.fish ? { x: state.fish.face.x, z: state.fish.face.z } : null; },
   get rowPhase() { return state.rowPhase; },
+  get clockMin() { return state.clockMin; },
+  get weather() { return state.weather; },
+  get aimVisible() { return aimMarker.visible; },
+  gripDistances() {
+    boat.group.updateMatrixWorld(true);
+    const gl = new THREE.Vector3(), gr = new THREE.Vector3();
+    const hl = new THREE.Vector3(), hr = new THREE.Vector3();
+    boat.oars[1].userData.grip.getWorldPosition(gl);
+    boat.oars[0].userData.grip.getWorldPosition(gr);
+    angler.handWorld(angler.armL, hl);
+    angler.handWorld(angler.armR, hr);
+    return { left: hl.distanceTo(gl), right: hr.distanceTo(gr) };
+  },
   groundHeight, disembarkTarget,
   setBoat(x, z, heading = 0) {
     state.boatPos.set(x, 0, z); state.boatHeading = heading; state.boatSpeed = 0;
@@ -1031,9 +1137,24 @@ window.__game = {
     if (heading !== undefined) state.heading = heading;
   },
   setCamYaw(yaw) { state.camYaw = yaw; },
+  // deterministic simulation step for headless tests on software rendering
+  step(seconds) {
+    const n = Math.max(1, Math.round(seconds * 30));
+    for (let i = 0; i < n; i++) {
+      const sdt = seconds / n;
+      if (state.mode === 'explore') updateExplore(sdt, elapsed);
+      else if (state.mode === 'boat') updateBoat(sdt, elapsed);
+      else if (state.mode === 'fishing') updateFishing(sdt, elapsed);
+      elapsed += sdt;
+    }
+    world.update(elapsed, seconds, camera.position);
+    updateCamera(0.5);
+    refreshTopHud(); refreshPrompt();
+  },
 };
 
 // ---- main loop -------------------------------------------------------------------
+applyEnvironment();
 refreshQuestHud(); refreshTopHud(); refreshPrompt();
 angler.group.position.copy(state.player);
 boat.group.position.copy(state.boatPos);
@@ -1048,7 +1169,18 @@ function loop(now) {
   if (state.paused) { renderer.render(scene, camera); return; }
   elapsed += dt;
   const t = elapsed;
-  state.clockMin += dt * 0.55; // a gentle dusk that never quite ends
+  // living clock: a full day in ~24 minutes; weather turns every ~110s
+  if (!shot) {
+    state.clockMin += dt * 1.0;
+    state.weatherTimer -= dt;
+    if (state.weatherTimer <= 0) {
+      state.weatherTimer = 95 + rng() * 60;
+      const options = WEATHERS.filter((w) => w !== state.weather);
+      state.weather = options[(rng() * options.length) | 0];
+      toast(WEATHER_LABEL[state.weather], 'The weather over the lake is changing…');
+    }
+    applyEnvironment();
+  }
   if (state.toastTimer > 0) {
     state.toastTimer -= dt;
     if (state.toastTimer <= 0) $('toast').classList.remove('show');
@@ -1091,7 +1223,7 @@ function loop(now) {
     if (pPos[i * 3 + 1] < 0.02) p.life = Math.min(p.life, 0.08);
   }
   pGeo.attributes.position.needsUpdate = true;
-  world.update(t, dt);
+  world.update(t, dt, camera.position);
   updateCamera(dt);
   hudAcc += dt;
   if (hudAcc > 0.12) {
