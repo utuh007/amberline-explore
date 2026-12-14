@@ -9,7 +9,11 @@ A third-person fishing exploration demo built from scratch for the make.fun
 Island and four small islets, land on their rims, and fish from dock, shore,
 islands or the boat while completing a five-step lakeside quest. Every one of
 the ten species has its own procedurally drawn portrait on the catch card and
-in the journal.
+in the journal. Keeper Mara at the cabin runs a tackle shop
+(rod, bait, boat and reel upgrades) and a quest chain, progress saves in
+localStorage, and rowing north-east through the river gate reaches map 2:
+Willow River, a winding cliff-banked channel ending at a waterfall pool
+with six extra species (16 total), including night-only and rain-only fish.
 
 ## Play
 
@@ -30,7 +34,9 @@ Demo: https://utuh007.github.io/amberline-explore/game/
 - **F** — start fishing at a spot (dock, shore, island, boat)
 - **Space** — hold to charge a cast, tap to strike, hold to reel
   (release when the fish surges or the line snaps)
-- **J** journal · **H** help · **M** mute · **P** pause
+- **E** talk to Mara at the cabin · **B** her shop
+- **J** journal · **H** help (reset save) · **M** mute · **P** pause
+- **T** time of day · **C** weather
 
 ## The map
 
