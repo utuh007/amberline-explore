@@ -110,10 +110,11 @@ export function buildAngler() {
   const capButton = part(new THREE.SphereGeometry(0.035, 10, 8), mat(0xc9553e, 0.7), 0, 0.315, 0.005);
   head.add(capButton);
 
-  // fishing rod, held in the right hand area; tip anchor for the line
+  // fishing rod gripped in the right hand: the rod group lives at the hand
+  // itself, so the grip can never drift away from the palm while moving.
   const rodGroup = new THREE.Group();
-  rodGroup.position.set(0.34, 0.32, 0.18);
-  torso.add(rodGroup);
+  rodGroup.position.set(0, -0.44, 0.03);
+  armR.elbow.add(rodGroup);
   const grip = part(new THREE.CylinderGeometry(0.028, 0.032, 0.34, 10), mat(0x8a5a33, 0.8), 0, 0.1, 0);
   rodGroup.add(grip);
   const reel = part(new THREE.CylinderGeometry(0.075, 0.075, 0.05, 16), mat(0x39434e, 0.35), 0.02, 0.02, 0.07);
@@ -137,41 +138,68 @@ export function buildAngler() {
   const rodTip = new THREE.Object3D();
   rodTip.position.copy(prev);
   rodGroup.add(rodTip);
-  rodGroup.rotation.x = 0.45; // rod tips forward, the way the angler faces (+z local)
 
   const api = { group: g, hips, torso, head, legL, legR, armL, armR, rodGroup, rodTip, spool };
+  // Point the rod at a pitch in torso space (0 = straight up, + = tipped
+  // forward toward facing +z), compensating shoulder+elbow so the rod angle
+  // stays natural whatever the arm is doing. Grip stays in the palm.
+  api.holdRod = (pitch, roll = 0) => {
+    if (rodGroup.parent !== armR.elbow) {
+      armR.elbow.add(rodGroup);
+      rodGroup.position.set(0, -0.44, 0.03);
+    }
+    rodGroup.rotation.set(
+      pitch - armR.shoulder.rotation.x - armR.elbow.rotation.x, 0, roll);
+  };
+  // Lay the rod along the boat side while rowing, butt near the hip.
+  api.stowRod = () => {
+    if (rodGroup.parent !== torso) torso.add(rodGroup);
+    rodGroup.position.set(0.44, 0.02, 0.55);
+    rodGroup.rotation.set(1.62, 0, -0.1);
+  };
   api.setWalk = (phase, amount) => {
     const s = Math.sin(phase) * amount;
     legL.hip.rotation.x = s * 0.72; legR.hip.rotation.x = -s * 0.72;
     legL.knee.rotation.x = Math.max(0, -Math.cos(phase)) * amount * 0.85;
     legR.knee.rotation.x = Math.max(0, Math.cos(phase)) * amount * 0.85;
-    armL.shoulder.rotation.x = -s * 0.55; armR.shoulder.rotation.x = s * 0.4;
+    // left arm swings free; right arm stays bent, carrying the rod steady
+    armL.shoulder.rotation.x = -s * 0.55; armL.shoulder.rotation.z = 0.1;
+    armR.shoulder.rotation.x = -0.34 + s * 0.1; armR.shoulder.rotation.z = -0.14;
     armL.elbow.rotation.x = -0.35 - Math.max(0, s) * 0.4;
-    armR.elbow.rotation.x = -0.55 - Math.max(0, -s) * 0.3;
+    armR.elbow.rotation.x = -0.78 + Math.cos(phase) * 0.05 * amount;
     hips.position.y = 0.98 + Math.abs(Math.cos(phase)) * 0.045 * amount;
     torso.rotation.x = 0.07 * amount;
     torso.rotation.y = s * 0.09;
-    rodGroup.rotation.x = 0.45 + s * 0.08;
+    api.holdRod(0.62 + Math.sin(phase * 2) * 0.035 * amount, -0.06);
   };
   api.setIdle = (t) => {
     legL.hip.rotation.x *= 0.8; legR.hip.rotation.x *= 0.8;
     legL.knee.rotation.x *= 0.8; legR.knee.rotation.x *= 0.8;
-    armL.shoulder.rotation.x = Math.sin(t * 1.4) * 0.05;
-    armR.shoulder.rotation.x = -0.28;
-    armL.elbow.rotation.x = -0.3; armR.elbow.rotation.x = -0.72;
+    armL.shoulder.rotation.x = -0.42 + Math.sin(t * 1.4) * 0.03;
+    armL.shoulder.rotation.z = 0.42; // left hand rests on the reel
+    armR.shoulder.rotation.x = -0.3; armR.shoulder.rotation.z = -0.14;
+    armL.elbow.rotation.x = -0.85; armR.elbow.rotation.x = -0.78;
     hips.position.y = 0.98 + Math.sin(t * 1.7) * 0.008;
     torso.rotation.x = 0.02; torso.rotation.y = Math.sin(t * 0.5) * 0.04;
-    rodGroup.rotation.x = 0.55;
+    api.holdRod(0.58 + Math.sin(t * 1.7) * 0.015, -0.05);
   };
-  api.setSit = (t, rowing) => {
+  // rowPhase is the SAME phase that drives the oars in main.js, so hands,
+  // handles and blades move as one stroke: catch (lean fwd, arms reach,
+  // blades dip) -> pull (lean back, elbows draw in) -> recovery (blades lift).
+  api.setSit = (t, rowing, rowPhase = 0) => {
     legL.hip.rotation.x = legR.hip.rotation.x = -1.35;
     legL.knee.rotation.x = legR.knee.rotation.x = 1.25;
-    const pull = rowing ? Math.sin(t * 2.6) * 0.34 : 0;
-    torso.rotation.x = 0.14 + pull * 0.5;
-    armL.shoulder.rotation.x = armR.shoulder.rotation.x = -0.85 + pull;
-    armL.elbow.rotation.x = armR.elbow.rotation.x = -0.5 - pull * 0.6;
+    // phase 0 = catch (lean fwd, arms reach, blades dip), pi = finish
+    // (lean back, elbows drawn in, blades lift), then recovery swings back.
+    const reach = rowing ? Math.cos(rowPhase) : 0;
+    const pull = rowing ? Math.max(0, Math.sin(rowPhase)) : 0;
+    torso.rotation.x = 0.08 + reach * 0.18;
+    torso.rotation.y = 0;
+    armL.shoulder.rotation.x = armR.shoulder.rotation.x = -0.95 - reach * 0.3;
+    armL.shoulder.rotation.z = 0.34; armR.shoulder.rotation.z = -0.34;
+    armL.elbow.rotation.x = armR.elbow.rotation.x = -0.38 - pull * 0.6;
     hips.position.y = 0.62;
-    rodGroup.rotation.x = 0.3;
+    api.stowRod();
   };
   api.setFishing = (phase, amount) => {
     // phase: 'aim' | 'charge' | 'wait' | 'reel'; amount 0..1
@@ -182,20 +210,23 @@ export function buildAngler() {
       torso.rotation.x = -0.16 - amount * 0.22;
       armR.shoulder.rotation.x = -0.7 - amount * 1.15;
       armL.shoulder.rotation.x = -0.5 - amount * 0.8;
+      armL.shoulder.rotation.z = 0.42; armR.shoulder.rotation.z = -0.14;
       armR.elbow.rotation.x = -0.5; armL.elbow.rotation.x = -0.7;
-      rodGroup.rotation.x = 0.85 - amount * 1.65; // wind back over the shoulder
+      api.holdRod(0.95 - amount * 1.9); // wind back over the shoulder
     } else if (phase === 'reel') {
       torso.rotation.x = -0.1 - amount * 0.24;
-      armR.shoulder.rotation.x = -0.95;
+      armR.shoulder.rotation.x = -0.95; armR.shoulder.rotation.z = -0.14;
       armL.shoulder.rotation.x = -0.75 + Math.sin(performance.now() * 0.02) * 0.16;
+      armL.shoulder.rotation.z = 0.46; // left hand cranks the reel
       armR.elbow.rotation.x = -0.62; armL.elbow.rotation.x = -0.9;
-      rodGroup.rotation.x = 0.98 - amount * 0.42; // loaded rod bends back under tension
+      api.holdRod(0.98 - amount * 0.42); // loaded rod bends back under tension
       spool.rotation.x += 0.35;
     } else {
       torso.rotation.x = 0.03;
-      armR.shoulder.rotation.x = -0.82; armL.shoulder.rotation.x = -0.55;
+      armR.shoulder.rotation.x = -0.82; armR.shoulder.rotation.z = -0.14;
+      armL.shoulder.rotation.x = -0.55; armL.shoulder.rotation.z = 0.44;
       armR.elbow.rotation.x = -0.58; armL.elbow.rotation.x = -0.78;
-      rodGroup.rotation.x = 0.95;
+      api.holdRod(0.95);
     }
   };
   return api;
@@ -244,17 +275,31 @@ export function buildBoat() {
   lanternBall.position.set(0, 1.42, -2.3); g.add(lanternBall);
   const boatLight = new THREE.PointLight(0xffbe78, 1.15, 12, 1.8);
   boatLight.position.copy(lanternBall.position); g.add(boatLight);
+  // Oars pivot on the oarlocks at the rails. The handle end reaches inboard
+  // to the rower's hands; the blade end reaches the water. One shared stroke
+  // phase (main.js) sweeps and dips both oars with the arms.
   const oars = [];
   for (const s of [-1, 1]) {
     const oar = new THREE.Group();
-    const shaft = part(new THREE.CylinderGeometry(0.03, 0.035, 2.5, 8), wood, 0, 0, 0);
+    oar.position.set(s * 0.95, 0.86, 0.35); // oarlock on the rail
+    const shaft = part(new THREE.CylinderGeometry(0.028, 0.034, 3.1, 8), wood, 0, 0, 0);
     shaft.rotation.z = Math.PI / 2;
-    shaft.position.x = s * 1.1;
+    shaft.position.x = s * 0.72; // spans handle (-0.83 inboard) to blade (+2.27)
     oar.add(shaft);
-    const blade = part(new THREE.BoxGeometry(0.62, 0.03, 0.24), woodDark, s * 2.35, 0, 0);
+    const grip = part(new THREE.CylinderGeometry(0.04, 0.04, 0.42, 8),
+      mat(0x5d3a1e, 0.85), s * -0.68, 0, 0);
+    grip.rotation.z = Math.PI / 2;
+    oar.add(grip);
+    const blade = part(new THREE.BoxGeometry(0.78, 0.035, 0.27), woodDark, s * 2.42, 0, 0);
+    blade.rotation.x = 0.0;
     oar.add(blade);
-    oar.position.set(s * 0.7, 0.82, 0.5);
-    oar.rotation.z = s * 0.16;
+    const bladeTip = new THREE.Object3D();
+    bladeTip.position.set(s * 2.75, 0, 0);
+    oar.add(bladeTip);
+    const lock = part(new THREE.TorusGeometry(0.07, 0.02, 6, 14), mat(0x39434e, 0.4), 0, 0, 0);
+    lock.rotation.y = Math.PI / 2;
+    oar.add(lock);
+    oar.userData = { side: s, bladeTip };
     g.add(oar); oars.push(oar);
   }
   const crate = part(new THREE.BoxGeometry(0.62, 0.5, 0.62), wood, -0.42, 0.95, 1.62);
