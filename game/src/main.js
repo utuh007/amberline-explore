@@ -61,7 +61,7 @@ const bobber = buildBobber();
 bobber.visible = false;
 scene.add(bobber);
 const shadowFish = buildFish(SPECIES[2], 0.9);
-shadowFish.traverse((o) => { if (o.material) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.55; o.material.color?.set?.(0x1c3038); } });
+shadowFish.traverse((o) => { if (o.material) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.42; o.material.color?.set?.(0x0a1c24); } });
 shadowFish.visible = false;
 scene.add(shadowFish);
 let trophyFish = null;
@@ -264,12 +264,12 @@ function updateBoat(dt, t) {
       2, 0.8, 0.7);
   }
   // seated angler follows the boat
-  const seat = state.boatPos.clone().addScaledVector(f, 0.35);
-  state.player.set(seat.x, 0.24 + bob, seat.z);
+  const seat = state.boatPos.clone().addScaledVector(f, -0.35);
+  state.player.set(seat.x, 0.06 + bob, seat.z);
   state.heading = state.boatHeading + Math.PI;
   angler.group.position.copy(state.player);
   angler.group.rotation.y = state.heading;
-  angler.setSit(t, rowing, state.rowPhase);
+  angler.setSit(t, rowing, state.rowPhase, boat.group);
   if (state.quest === 2 && Math.hypot(state.boatPos.x - ISLAND.x, state.boatPos.z - ISLAND.z) < 20) setQuest(3);
 }
 
@@ -448,7 +448,7 @@ function startFishing() {
   const turnTo = Math.atan2(face.x, face.z);
   if (fromBoat) {
     // stand amidships, facing the side we will cast over
-    state.player.set(state.boatPos.x, 0.78, state.boatPos.z);
+    state.player.set(state.boatPos.x, 0.2, state.boatPos.z);
   }
   state.mode = 'fishing';
   state.fish = {
@@ -512,7 +512,8 @@ function strike() {
     f.surgeCycle = 0; f.surgeState = 'calm'; f.jumpT = 0.4;
     f.fishPos.copy(f.bobberPos);
     shadowFish.visible = true;
-    shadowFish.traverse((o) => { if (o.material) { o.material.opacity = 0.96; o.material.color?.set?.(0xffffff); } });
+    f.detail = false; // still only a dark silhouette under the surface
+    shadowFish.traverse((o) => { if (o.material) { o.material.opacity = 0.45; o.material.color?.set?.(0x0a1c24); } });
     audio.splash(true);
     spawnParticles(f.bobberPos.x, 0.25, f.bobberPos.z, 34, 2.1, 3.1);
     setMeter('reel');
@@ -612,7 +613,7 @@ function updateFishing(dt, t) {
       f.phase = 'wait'; f.t = 0;
       f.biteAt = 2.1 + rng() * 2.3;
       f.nibbled = false;
-      shadowFish.traverse((o) => { if (o.material) { o.material.opacity = 0.55; o.material.color?.set?.(0x1c3038); } });
+      shadowFish.traverse((o) => { if (o.material) { o.material.opacity = 0.42; o.material.color?.set?.(0x0a1c24); } });
       f.species = pickSpecies(f.spotId);
       f.weight = f.species.min + Math.pow(rng(), 1.6) * (f.species.max - f.species.min);
       shadowFish.visible = true;
@@ -623,8 +624,22 @@ function updateFishing(dt, t) {
     }
   } else if (f.phase === 'wait' || f.phase === 'bite') {
     bobber.position.copy(f.bobberPos);
-    bobber.position.y = 0.05 + Math.sin(t * 2.6) * 0.045 - (f.phase === 'bite' ? 0.13 : 0);
-    bobber.userData.ring.scale.setScalar(1 + Math.sin(t * 3.2) * 0.35);
+    if (f.phase === 'bite') {
+      // strike pull: bobber dragged down and sideways toward the fish,
+      // tilting hard, ring bursting outward — unmistakable bite moment
+      const pull = Math.min(1, f.t * 9);
+      bobber.position.addScaledVector(f.face, 0.38 * pull);
+      bobber.position.y = 0.05 - 0.24 * pull + Math.sin(t * 26) * 0.02;
+      bobber.rotation.set(f.face.z * 0.85 * pull, 0, -f.face.x * 0.85 * pull);
+      bobber.userData.ring.scale.setScalar(1 + pull * 2.6);
+      if (rng() > 0.45) spawnParticles(bobber.position.x, 0.14, bobber.position.z, 2, 0.9, 1.3);
+    } else {
+      const nibbleDip = f.nibbled && f.t > f.biteAt - 0.55
+        ? Math.max(0, Math.sin((f.t - (f.biteAt - 0.55)) * 16)) * 0.07 : 0;
+      bobber.position.y = 0.05 + Math.sin(t * 2.6) * 0.045 - nibbleDip;
+      bobber.rotation.set(Math.sin(t * 2.2) * 0.12, 0, Math.cos(t * 1.9) * 0.12);
+      bobber.userData.ring.scale.setScalar(1 + Math.sin(t * 3.2) * 0.35 + nibbleDip * 4);
+    }
     const approach = Math.min(1, f.t / Math.max(0.4, f.biteAt));
     const start = f.bobberPos.clone().addScaledVector(f.face, 7);
     shadowFish.position.lerpVectors(start, f.bobberPos, approach * approach);
@@ -678,9 +693,19 @@ function updateFishing(dt, t) {
     const k = f.progress / 100;
     f.fishPos.lerpVectors(f.bobberPos, state.player.clone().addScaledVector(f.face, 2.2), k * 0.82);
     f.jumpT -= dt;
-    const jumping = f.surgeState === 'surge' || f.jumpT > 0;
+    const nearBoat = f.progress > 52; // close enough to break the surface
+    if (nearBoat !== !!f.detail) {
+      f.detail = nearBoat;
+      shadowFish.traverse((o) => { if (o.material) {
+        o.material.opacity = nearBoat ? 0.97 : 0.45;
+        o.material.color?.set?.(nearBoat ? 0xffffff : 0x0a1c24);
+      } });
+      if (nearBoat) spawnParticles(f.fishPos.x, 0.25, f.fishPos.z, 24, 1.8, 2.8);
+    }
+    const jumping = nearBoat && (f.surgeState === 'surge' || f.jumpT > 0);
     if (f.jumpT < -1.6) f.jumpT = 0.55;
-    f.fishPos.y = jumping ? 0.55 + Math.abs(Math.sin(t * 5.2)) * 0.95 : -0.3;
+    f.fishPos.y = jumping ? 0.35 + Math.abs(Math.sin(t * 5.2)) * 0.85
+      : nearBoat ? -0.12 + Math.sin(t * 3.4) * 0.08 : -0.42;
     shadowFish.position.copy(f.fishPos);
     shadowFish.rotation.y = Math.atan2(-f.face.x, -f.face.z) + Math.sin(t * 6) * 0.4;
     shadowFish.rotation.z = jumping ? Math.sin(t * 9) * 0.55 : 0;
