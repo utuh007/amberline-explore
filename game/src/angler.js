@@ -1,0 +1,328 @@
+// Character, boat, fish and bobber models. The angler is a normal person in a
+// hoodie, jeans, sneakers and a cap, seen mostly from behind while exploring.
+
+import { clothTexture, woodTexture, scaleTexture } from './textures.js';
+
+function mat(color, rough = 0.85, map = null) {
+  return new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: 0.02, map });
+}
+function part(geo, material, x = 0, y = 0, z = 0) {
+  const m = new THREE.Mesh(geo, material);
+  m.position.set(x, y, z);
+  m.castShadow = true; m.receiveShadow = true;
+  return m;
+}
+
+export function buildAngler() {
+  const skin = mat(0xe8b48c, 0.62);
+  const hoodie = mat(0xffffff, 0.95, clothTexture('#4d6f8f'));
+  const hoodieDark = mat(0x3d5a76, 0.95);
+  const jeans = mat(0xffffff, 0.95, clothTexture('#3c4f74'));
+  const shoe = mat(0xe8e6df, 0.7);
+  const shoeAccent = mat(0xc9553e, 0.7);
+  const hairMat = mat(0x3a2a1c, 0.9);
+  const capMat = mat(0x2e4460, 0.85);
+
+  const g = new THREE.Group();
+  const hips = new THREE.Group(); hips.position.y = 0.98; g.add(hips);
+  const pelvis = part(new THREE.SphereGeometry(0.27, 18, 14), jeans, 0, 0.02, 0);
+  pelvis.scale.set(1.05, 0.72, 0.82); hips.add(pelvis);
+
+  function leg(side) {
+    const hip = new THREE.Group(); hip.position.set(0.15 * side, -0.02, 0); hips.add(hip);
+    const thigh = part(new THREE.CylinderGeometry(0.105, 0.085, 0.48, 12), jeans, 0, -0.24, 0);
+    hip.add(thigh);
+    const knee = new THREE.Group(); knee.position.y = -0.48; hip.add(knee);
+    const shin = part(new THREE.CylinderGeometry(0.08, 0.062, 0.44, 12), jeans, 0, -0.22, 0);
+    knee.add(shin);
+    const foot = part(new THREE.BoxGeometry(0.13, 0.09, 0.3), shoe, 0, -0.46, 0.06);
+    knee.add(foot);
+    const toe = part(new THREE.BoxGeometry(0.135, 0.055, 0.1), shoeAccent, 0, -0.475, 0.19);
+    knee.add(toe);
+    return { hip, knee };
+  }
+  const legL = leg(-1), legR = leg(1);
+
+  const torso = new THREE.Group(); torso.position.y = 0.1; hips.add(torso);
+  const chest = part(new THREE.CylinderGeometry(0.255, 0.3, 0.62, 18), hoodie, 0, 0.32, 0);
+  chest.scale.z = 0.78; torso.add(chest);
+  const shoulders = part(new THREE.SphereGeometry(0.29, 18, 14), hoodie, 0, 0.6, 0);
+  shoulders.scale.set(1.22, 0.62, 0.8); torso.add(shoulders);
+  const pocket = part(new THREE.BoxGeometry(0.34, 0.2, 0.07), hoodieDark, 0, 0.14, 0.21);
+  pocket.rotation.x = 0.16; torso.add(pocket);
+  const zipper = part(new THREE.BoxGeometry(0.035, 0.52, 0.02), mat(0xd8dde2, 0.4), 0, 0.36, 0.235);
+  torso.add(zipper);
+  const hood = part(new THREE.TorusGeometry(0.19, 0.085, 10, 20), hoodieDark, 0, 0.68, -0.1);
+  hood.rotation.x = 1.15; torso.add(hood);
+  for (const s of [-1, 1]) { // drawstrings
+    const str = part(new THREE.CylinderGeometry(0.014, 0.014, 0.24, 6), mat(0xf0ead8, 0.9), 0.07 * s, 0.5, 0.24);
+    str.rotation.z = 0.1 * s; torso.add(str);
+  }
+
+  function arm(side) {
+    const shoulder = new THREE.Group(); shoulder.position.set(0.34 * side, 0.58, 0); torso.add(shoulder);
+    const upper = part(new THREE.CylinderGeometry(0.095, 0.08, 0.4, 12), hoodie, 0, -0.2, 0);
+    shoulder.add(upper);
+    const elbow = new THREE.Group(); elbow.position.y = -0.4; shoulder.add(elbow);
+    const fore = part(new THREE.CylinderGeometry(0.072, 0.06, 0.36, 12), hoodie, 0, -0.18, 0);
+    elbow.add(fore);
+    const cuff = part(new THREE.CylinderGeometry(0.068, 0.068, 0.09, 12), hoodieDark, 0, -0.34, 0);
+    elbow.add(cuff);
+    const hand = part(new THREE.SphereGeometry(0.075, 12, 10), skin, 0, -0.44, 0.01);
+    hand.scale.set(0.85, 1.15, 0.95); elbow.add(hand);
+    for (let i = 0; i < 4; i++) { // fingers curled around a grip
+      const f = part(new THREE.CylinderGeometry(0.017, 0.015, 0.09, 6), skin,
+        -0.045 + i * 0.03, -0.5, 0.045);
+      f.rotation.x = 1.15; elbow.add(f);
+    }
+    return { shoulder, elbow, hand };
+  }
+  const armL = arm(-1), armR = arm(1);
+
+  const neck = part(new THREE.CylinderGeometry(0.075, 0.09, 0.16, 12), skin, 0, 0.78, 0);
+  torso.add(neck);
+  const head = new THREE.Group(); head.position.y = 0.98; torso.add(head);
+  const skull = part(new THREE.SphereGeometry(0.205, 24, 20), skin, 0, 0.05, 0);
+  skull.scale.set(0.92, 1.08, 0.98); head.add(skull);
+  const jaw = part(new THREE.SphereGeometry(0.15, 18, 14), skin, 0, -0.09, 0.035);
+  jaw.scale.set(0.88, 0.8, 0.9); head.add(jaw);
+  for (const s of [-1, 1]) {
+    const ear = part(new THREE.SphereGeometry(0.045, 10, 8), skin, 0.185 * s, 0.03, 0);
+    ear.scale.set(0.45, 1, 0.7); head.add(ear);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.021, 10, 8), mat(0x2a1c12, 0.35));
+    eye.position.set(0.072 * s, 0.075, 0.185); head.add(eye);
+    const brow = part(new THREE.BoxGeometry(0.075, 0.016, 0.02), hairMat, 0.074 * s, 0.125, 0.19);
+    brow.rotation.z = -0.08 * s; head.add(brow);
+  }
+  const nose = part(new THREE.SphereGeometry(0.038, 12, 10), skin, 0, 0.005, 0.2);
+  nose.scale.set(0.8, 1.25, 0.9); head.add(nose);
+  const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.009, 8, 18, Math.PI * 0.85),
+    mat(0xa9604f, 0.6));
+  mouth.position.set(0, -0.085, 0.172);
+  mouth.rotation.z = Math.PI * 1.07;
+  head.add(mouth);
+  const hair = part(new THREE.SphereGeometry(0.212, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.52), hairMat, 0, 0.075, -0.012);
+  hair.scale.set(0.94, 1.05, 1); head.add(hair);
+  const capTop = part(new THREE.SphereGeometry(0.225, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.46), capMat, 0, 0.11, 0.005);
+  capTop.scale.set(0.96, 0.92, 1.02); head.add(capTop);
+  const brim = part(new THREE.CylinderGeometry(0.21, 0.23, 0.025, 24, 1, false, -0.75, 1.5), capMat, 0, 0.145, 0.1);
+  brim.scale.set(1, 1, 1.35); brim.rotation.x = 0.1; head.add(brim);
+  const capButton = part(new THREE.SphereGeometry(0.035, 10, 8), mat(0xc9553e, 0.7), 0, 0.315, 0.005);
+  head.add(capButton);
+
+  // fishing rod, held in the right hand area; tip anchor for the line
+  const rodGroup = new THREE.Group();
+  rodGroup.position.set(0.34, 0.32, 0.18);
+  torso.add(rodGroup);
+  const grip = part(new THREE.CylinderGeometry(0.028, 0.032, 0.34, 10), mat(0x8a5a33, 0.8), 0, 0.1, 0);
+  rodGroup.add(grip);
+  const reel = part(new THREE.CylinderGeometry(0.075, 0.075, 0.05, 16), mat(0x39434e, 0.35), 0.02, 0.02, 0.07);
+  reel.rotation.z = Math.PI / 2; rodGroup.add(reel);
+  const spool = part(new THREE.CylinderGeometry(0.052, 0.052, 0.065, 16), mat(0xc8ccd2, 0.3), 0.02, 0.02, 0.07);
+  spool.rotation.z = Math.PI / 2; rodGroup.add(spool);
+  const rodMat = mat(0x2e4a56, 0.45);
+  let prev = new THREE.Vector3(0, 0.24, 0);
+  const rodSegs = [];
+  for (let i = 0; i < 6; i++) {
+    const len = 0.52 - i * 0.045;
+    const seg = part(new THREE.CylinderGeometry(0.016 - i * 0.0018, 0.019 - i * 0.0018, len, 8), rodMat);
+    seg.position.copy(prev).y += len / 2;
+    rodGroup.add(seg); rodSegs.push(seg);
+    prev = prev.clone(); prev.y += len;
+    const guide = new THREE.Mesh(new THREE.TorusGeometry(0.03 - i * 0.003, 0.006, 6, 14),
+      mat(0xb9c0c8, 0.35));
+    guide.position.copy(prev); guide.position.z += 0.025;
+    rodGroup.add(guide);
+  }
+  const rodTip = new THREE.Object3D();
+  rodTip.position.copy(prev);
+  rodGroup.add(rodTip);
+  rodGroup.rotation.x = 0.45; // rod tips forward, the way the angler faces (+z local)
+
+  const api = { group: g, hips, torso, head, legL, legR, armL, armR, rodGroup, rodTip, spool };
+  api.setWalk = (phase, amount) => {
+    const s = Math.sin(phase) * amount;
+    legL.hip.rotation.x = s * 0.72; legR.hip.rotation.x = -s * 0.72;
+    legL.knee.rotation.x = Math.max(0, -Math.cos(phase)) * amount * 0.85;
+    legR.knee.rotation.x = Math.max(0, Math.cos(phase)) * amount * 0.85;
+    armL.shoulder.rotation.x = -s * 0.55; armR.shoulder.rotation.x = s * 0.4;
+    armL.elbow.rotation.x = -0.35 - Math.max(0, s) * 0.4;
+    armR.elbow.rotation.x = -0.55 - Math.max(0, -s) * 0.3;
+    hips.position.y = 0.98 + Math.abs(Math.cos(phase)) * 0.045 * amount;
+    torso.rotation.x = 0.07 * amount;
+    torso.rotation.y = s * 0.09;
+    rodGroup.rotation.x = 0.45 + s * 0.08;
+  };
+  api.setIdle = (t) => {
+    legL.hip.rotation.x *= 0.8; legR.hip.rotation.x *= 0.8;
+    legL.knee.rotation.x *= 0.8; legR.knee.rotation.x *= 0.8;
+    armL.shoulder.rotation.x = Math.sin(t * 1.4) * 0.05;
+    armR.shoulder.rotation.x = -0.28;
+    armL.elbow.rotation.x = -0.3; armR.elbow.rotation.x = -0.72;
+    hips.position.y = 0.98 + Math.sin(t * 1.7) * 0.008;
+    torso.rotation.x = 0.02; torso.rotation.y = Math.sin(t * 0.5) * 0.04;
+    rodGroup.rotation.x = 0.55;
+  };
+  api.setSit = (t, rowing) => {
+    legL.hip.rotation.x = legR.hip.rotation.x = -1.35;
+    legL.knee.rotation.x = legR.knee.rotation.x = 1.25;
+    const pull = rowing ? Math.sin(t * 2.6) * 0.34 : 0;
+    torso.rotation.x = 0.14 + pull * 0.5;
+    armL.shoulder.rotation.x = armR.shoulder.rotation.x = -0.85 + pull;
+    armL.elbow.rotation.x = armR.elbow.rotation.x = -0.5 - pull * 0.6;
+    hips.position.y = 0.62;
+    rodGroup.rotation.x = 0.3;
+  };
+  api.setFishing = (phase, amount) => {
+    // phase: 'aim' | 'charge' | 'wait' | 'reel'; amount 0..1
+    legL.hip.rotation.x = 0.16; legR.hip.rotation.x = -0.2;
+    legL.knee.rotation.x = 0.1; legR.knee.rotation.x = 0.16;
+    hips.position.y = 0.96;
+    if (phase === 'charge') {
+      torso.rotation.x = -0.16 - amount * 0.22;
+      armR.shoulder.rotation.x = -0.7 - amount * 1.15;
+      armL.shoulder.rotation.x = -0.5 - amount * 0.8;
+      armR.elbow.rotation.x = -0.5; armL.elbow.rotation.x = -0.7;
+      rodGroup.rotation.x = 0.85 - amount * 1.65; // wind back over the shoulder
+    } else if (phase === 'reel') {
+      torso.rotation.x = -0.1 - amount * 0.24;
+      armR.shoulder.rotation.x = -0.95;
+      armL.shoulder.rotation.x = -0.75 + Math.sin(performance.now() * 0.02) * 0.16;
+      armR.elbow.rotation.x = -0.62; armL.elbow.rotation.x = -0.9;
+      rodGroup.rotation.x = 0.98 - amount * 0.42; // loaded rod bends back under tension
+      spool.rotation.x += 0.35;
+    } else {
+      torso.rotation.x = 0.03;
+      armR.shoulder.rotation.x = -0.82; armL.shoulder.rotation.x = -0.55;
+      armR.elbow.rotation.x = -0.58; armL.elbow.rotation.x = -0.78;
+      rodGroup.rotation.x = 0.95;
+    }
+  };
+  return api;
+}
+
+export function buildBoat() {
+  const wood = mat(0xffffff, 0.85, woodTexture());
+  const woodDark = mat(0xffffff, 0.9, woodTexture('#6e4525', '#472a12', '#8f5f36'));
+  const paint = mat(0x3e6b7a, 0.6);
+  const g = new THREE.Group();
+
+  // hull from a tapered, hollowed box profile
+  const hullGeo = new THREE.BoxGeometry(1.9, 0.85, 4.6, 4, 2, 10);
+  {
+    const pos = hullGeo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      let x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const bowT = THREE.MathUtils.clamp((-z - 0.6) / 1.7, 0, 1); // bow at -z
+      x *= 1 - bowT * bowT * 0.82;
+      if (y < 0) x *= 0.62; // narrower keel
+      y += bowT * bowT * 0.34; // bow rises
+      pos.setXYZ(i, x, y, z);
+    }
+    hullGeo.computeVertexNormals();
+  }
+  const hull = part(hullGeo, paint, 0, 0.32, 0);
+  g.add(hull);
+  const inner = part(new THREE.BoxGeometry(1.56, 0.34, 3.9), wood, 0, 0.42, 0.22);
+  g.add(inner);
+  for (const s of [-1, 1]) {
+    const rail = part(new THREE.BoxGeometry(0.16, 0.13, 4.55), woodDark, 0.93 * s, 0.8, 0.02);
+    g.add(rail);
+  }
+  const sternRail = part(new THREE.BoxGeometry(2.0, 0.13, 0.16), woodDark, 0, 0.8, 2.28);
+  g.add(sternRail);
+  const bowRail = part(new THREE.BoxGeometry(0.9, 0.13, 0.16), woodDark, 0, 0.98, -2.18);
+  g.add(bowRail);
+  for (const z of [-1.15, 0.35, 1.55]) {
+    const seat = part(new THREE.BoxGeometry(1.62, 0.09, 0.42), wood, 0, 0.72, z);
+    g.add(seat);
+  }
+  const bowPost = part(new THREE.CylinderGeometry(0.06, 0.09, 0.85, 8), woodDark, 0, 1.05, -2.18);
+  bowPost.rotation.x = 0.35; g.add(bowPost);
+  const lanternBall = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10),
+    new THREE.MeshBasicMaterial({ color: 0xffd9a0 }));
+  lanternBall.position.set(0, 1.42, -2.3); g.add(lanternBall);
+  const boatLight = new THREE.PointLight(0xffbe78, 1.15, 12, 1.8);
+  boatLight.position.copy(lanternBall.position); g.add(boatLight);
+  const oars = [];
+  for (const s of [-1, 1]) {
+    const oar = new THREE.Group();
+    const shaft = part(new THREE.CylinderGeometry(0.03, 0.035, 2.5, 8), wood, 0, 0, 0);
+    shaft.rotation.z = Math.PI / 2;
+    shaft.position.x = s * 1.1;
+    oar.add(shaft);
+    const blade = part(new THREE.BoxGeometry(0.62, 0.03, 0.24), woodDark, s * 2.35, 0, 0);
+    oar.add(blade);
+    oar.position.set(s * 0.7, 0.82, 0.5);
+    oar.rotation.z = s * 0.16;
+    g.add(oar); oars.push(oar);
+  }
+  const crate = part(new THREE.BoxGeometry(0.62, 0.5, 0.62), wood, -0.42, 0.95, 1.62);
+  crate.rotation.y = 0.3; g.add(crate);
+  const bucket = part(new THREE.CylinderGeometry(0.24, 0.19, 0.4, 14), mat(0xb9c0c8, 0.4), 0.48, 0.92, 1.6);
+  g.add(bucket);
+  return { group: g, oars, boatLight };
+}
+
+export function buildFish(species, size = 1) {
+  const g = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({
+    map: scaleTexture(species.color), color: 0xffffff, roughness: 0.32, metalness: 0.22 });
+  const finMat = new THREE.MeshStandardMaterial({
+    color: species.fin, roughness: 0.5, transparent: true, opacity: 0.82, side: THREE.DoubleSide });
+  const body = part(new THREE.SphereGeometry(0.5, 22, 16), bodyMat);
+  body.scale.set(0.52, 0.78, 1.55);
+  g.add(body);
+  const belly = part(new THREE.SphereGeometry(0.46, 18, 12), mat(0xf2ead8, 0.45), 0, -0.14, 0.05);
+  belly.scale.set(0.46, 0.6, 1.4); g.add(belly);
+  const head = part(new THREE.SphereGeometry(0.34, 18, 14), bodyMat, 0, 0.02, 0.62);
+  head.scale.set(0.72, 0.88, 0.95); g.add(head);
+  for (const s of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 10), mat(0x14100c, 0.25));
+    eye.position.set(0.19 * s, 0.13, 0.82); g.add(eye);
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    glint.position.set(0.215 * s, 0.165, 0.865); g.add(glint);
+    const pec = part(new THREE.ConeGeometry(0.17, 0.42, 8), finMat, 0.3 * s, -0.16, 0.34);
+    pec.scale.set(0.22, 1, 0.75);
+    pec.rotation.z = s * 1.15; pec.rotation.x = 0.5;
+    g.add(pec);
+  }
+  const dorsal = part(new THREE.ConeGeometry(0.3, 0.55, 8), finMat, 0, 0.48, -0.08);
+  dorsal.scale.set(0.16, 1, 1.5); dorsal.rotation.x = -0.35; g.add(dorsal);
+  const tailPivot = new THREE.Group(); tailPivot.position.z = -0.72; g.add(tailPivot);
+  for (const s of [-1, 1]) {
+    const lobe = part(new THREE.ConeGeometry(0.26, 0.62, 8), finMat, 0, 0.17 * s, -0.26);
+    lobe.scale.set(0.14, 1, 0.8);
+    lobe.rotation.x = Math.PI / 2 + s * 0.55;
+    tailPivot.add(lobe);
+  }
+  if (species.stripes) {
+    for (let i = 0; i < 4; i++) {
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.4 - Math.abs(i - 1.5) * 0.045, 0.035, 8, 22),
+        mat(species.fin, 0.5));
+      band.position.z = 0.42 - i * 0.3;
+      band.scale.set(0.68, 1, 1);
+      g.add(band);
+    }
+  }
+  g.scale.setScalar(size);
+  g.userData.tail = tailPivot;
+  return g;
+}
+
+export function buildBobber() {
+  const g = new THREE.Group();
+  const lower = part(new THREE.SphereGeometry(0.11, 14, 10), mat(0xf4f1e8, 0.4), 0, -0.03, 0);
+  const upper = part(new THREE.SphereGeometry(0.105, 14, 10), mat(0xd8433a, 0.4), 0, 0.045, 0);
+  upper.scale.y = 0.75;
+  const stem = part(new THREE.CylinderGeometry(0.016, 0.016, 0.22, 6), mat(0xffd166, 0.5), 0, 0.19, 0);
+  g.add(lower, upper, stem);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.3, 28),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5,
+      side: THREE.DoubleSide, depthWrite: false }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = -0.06;
+  g.add(ring);
+  g.userData.ring = ring;
+  return g;
+}
