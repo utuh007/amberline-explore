@@ -19,6 +19,28 @@ export const ISLETS = [
 export const ALL_ISLANDS = [ISLAND, ...ISLETS];
 export const REEDS = { x: -42, z: -10, r: 9 };
 export const BOAT_START = { x: 5.6, z: 24, heading: Math.PI }; // bow pointing north (-z)
+export const CABIN = { x: -15, z: 54 };
+export const NPC_POS = { x: -10.7, z: 49.1 };
+export const SHOP_POS = { x: -8.6, z: 48.2 };
+// Map 2: Willow River — a winding channel leaving the lake's north-east
+// shore, climbing between cliff banks to a small waterfall and estuary pool.
+export const RIVER_PATH = [
+  { x: 70, z: -48 }, { x: 82, z: -66 }, { x: 93, z: -88 }, { x: 82, z: -112 },
+  { x: 96, z: -138 }, { x: 88, z: -162 },
+];
+export const RIVER_GATE = { x: 82, z: -70 };
+export const FALLS = { x: 88, z: -166 };
+export function riverDistance(x, z) {
+  let best = 1e9;
+  for (let i = 1; i < RIVER_PATH.length; i++) {
+    const a = RIVER_PATH[i - 1], b = RIVER_PATH[i];
+    const abx = b.x - a.x, abz = b.z - a.z;
+    const t = Math.max(0, Math.min(1,
+      ((x - a.x) * abx + (z - a.z) * abz) / (abx * abx + abz * abz)));
+    best = Math.min(best, Math.hypot(x - (a.x + abx * t), z - (a.z + abz * t)));
+  }
+  return best;
+}
 export const SPOTS = [
   { id: 'dock', name: 'Dock End', x: 0, z: 15.5, label: 'Dock End spot' },
   { id: 'island', name: 'Island Shore', x: ISLAND.x - 7, z: ISLAND.z + 8, label: 'Island spot' },
@@ -28,6 +50,10 @@ export const SPOTS = [
   { id: 'island', name: 'Lantern Islet', x: 68, z: -9, label: 'Lantern Islet spot' },
   { id: 'deep', name: 'Mist Islet', x: -20, z: -78, label: 'Mist Islet spot' },
   { id: 'deep', name: 'Amber Islet', x: 54, z: -85, label: 'Amber Islet spot' },
+  { id: 'river', name: 'River Gate', x: 82, z: -70, label: 'Willow River gate' },
+  { id: 'river', name: 'Willow Bend', x: 86, z: -104, label: 'Willow Bend spot' },
+  { id: 'river', name: 'Cliff Pool', x: 92, z: -132, label: 'Cliff Pool spot' },
+  { id: 'falls', name: 'Falls Pool', x: 88, z: -158, label: 'Waterfall pool spot' },
 ];
 
 let seed = 987654;
@@ -57,6 +83,19 @@ function islandHeight(isl, di) {
 
 export function groundHeight(x, z) {
   if (Math.abs(x - DOCK.x) <= DOCK.halfWidth && z >= DOCK.zFar && z <= DOCK.zNear + 1) return DOCK.deckY;
+  // Willow River banks: dry footing beside the channel, cliffs beyond.
+  // Only north of the gate, so the open lake keeps its old shape.
+  if (z < -52 && x > 45) {
+    const d = riverDistance(x, z);
+    if (d < 8.6) return -1.4;
+    if (d < 21) {
+      const u = (d - 8.6) / 12.4;
+      const bank = 0.28 + u * u * 3.4 + Math.sin(x * 0.22 + z * 0.17) * 0.18 * u;
+      // fade the bank into the lake at the gate so boats/walkers enter cleanly
+      const gateFade = Math.min(1, Math.max(0, (-z - 52) / 14));
+      return -1.4 + (bank + 1.4) * gateFade;
+    }
+  }
   let h = -1.4;
   for (const isl of ALL_ISLANDS) {
     const di = Math.hypot(x - isl.x, z - isl.z);
@@ -74,6 +113,10 @@ export function groundHeight(x, z) {
 export function isWalkable(x, z) {
   if (Math.abs(x - DOCK.x) <= DOCK.halfWidth && z >= DOCK.zFar - 0.4 && z <= DOCK.zNear + 1.2) return true;
   if (z >= 35.4 && z <= 112 && Math.abs(x) <= 96) return true;
+  if (z < -56 && x > 45) { // Willow River banks (not the channel, not cliffs)
+    const d = riverDistance(x, z);
+    if (d >= 8.2 && d <= 17.5 && groundHeight(x, z) > 0.05) return true;
+  }
   for (const isl of ALL_ISLANDS) {
     if (Math.hypot(x - isl.x, z - isl.z) <= isl.r * 0.96) return true;
   }
@@ -81,6 +124,13 @@ export function isWalkable(x, z) {
 }
 
 export function isBoatWater(x, z) {
+  // Willow River channel (map 2), joined to the lake at the north-east gate
+  if (z < -48 && x > 45 && z > -164.5 && riverDistance(x, z) < 7.4) {
+    for (const isl of ALL_ISLANDS) {
+      if (Math.hypot(x - isl.x, z - isl.z) < isl.r + 2.4) return false;
+    }
+    return true;
+  }
   if (Math.hypot(x, z + 18) > 128) return false;
   if (z > 33.6) return false;
   for (const isl of ALL_ISLANDS) {
@@ -92,6 +142,11 @@ export function isBoatWater(x, z) {
 }
 
 export function placeName(x, z, mode) {
+  if (z < -146 && x > 55) return '💧 Falls Pool · Willow River';
+  if (z < -62 && x > 50 && riverDistance(x, z) < 24) {
+    return mode === 'boat' ? '🚤 Willow River' : '🌿 Willow River bank';
+  }
+  if (Math.hypot(x - CABIN.x, z - CABIN.z) < 11) return '🏠 Keeper’s Cabin · Shop';
   if (mode === 'boat') return '🚤 On the lake';
   for (const isl of ALL_ISLANDS) {
     if (Math.hypot(x - isl.x, z - isl.z) < isl.r + 3) return `🏝️ ${isl.name}`;
@@ -378,6 +433,55 @@ export function buildWorld(scene) {
     const pad = new THREE.Mesh(geo, std(tex.grass, 0xffffff, 1, { vertexColors: true, side: THREE.DoubleSide }));
     pad.receiveShadow = true;
     scene.add(pad);
+  }
+
+  // ---- Willow River terrain (map 2): banks/cliffs from groundHeight -------
+  {
+    const riverGeo = new THREE.PlaneGeometry(86, 140, 72, 116);
+    riverGeo.rotateX(-Math.PI / 2);
+    const pos = riverGeo.attributes.position;
+    const uv = riverGeo.attributes.uv;
+    const colors = [];
+    const sand = new THREE.Color(0xd8bd8e), grass = new THREE.Color(0xffffff),
+      rockC = new THREE.Color(0x8b9096), wet = new THREE.Color(0x9a8461), tmp = new THREE.Color();
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i) + 88, z = pos.getZ(i) - 112;
+      const h = groundHeight(x, z);
+      pos.setXYZ(i, x, h - 0.02, z);
+      uv.setXY(i, x * 0.16, z * 0.16);
+      tmp.copy(h < 0.1 ? wet : h < 0.42 ? sand : h < 1.7 ? grass : rockC);
+      if (h >= 0.42 && h < 1.7) tmp.lerp(sand, 0.22);
+      colors.push(tmp.r, tmp.g, tmp.b);
+    }
+    riverGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    riverGeo.computeVertexNormals();
+    const riverLand = new THREE.Mesh(riverGeo,
+      std(tex.grass, 0xffffff, 1, { vertexColors: true, side: THREE.DoubleSide }));
+    riverLand.receiveShadow = true;
+    scene.add(riverLand);
+    // waterfall sheet + foam pool at the head of the river
+    const fallsMat = new THREE.MeshStandardMaterial({
+      color: 0xbfe6f2, transparent: true, opacity: 0.62, roughness: 0.18,
+      emissive: 0x3d6b7a, emissiveIntensity: 0.35, side: THREE.DoubleSide });
+    const falls = new THREE.Mesh(new THREE.PlaneGeometry(9.5, 13, 1, 8), fallsMat);
+    falls.position.set(FALLS.x, 5.4, FALLS.z - 2.5);
+    falls.rotation.x = 0.16;
+    scene.add(falls);
+    const falls2 = falls.clone();
+    falls2.scale.set(0.55, 0.82, 1);
+    falls2.position.set(FALLS.x - 6.4, 4.4, FALLS.z - 1.6);
+    scene.add(falls2);
+    const foam = new THREE.Mesh(new THREE.CircleGeometry(7.6, 28),
+      new THREE.MeshBasicMaterial({ color: 0xf4fbff, transparent: true, opacity: 0.5, depthWrite: false }));
+    foam.rotation.x = -Math.PI / 2;
+    foam.position.set(FALLS.x, 0.09, FALLS.z + 3.4);
+    foam.renderOrder = 3;
+    scene.add(foam);
+    animated.push((t) => {
+      fallsMat.opacity = 0.54 + Math.sin(t * 3.1) * 0.1;
+      falls.position.y = 5.4 + Math.sin(t * 1.7) * 0.12;
+      foam.scale.setScalar(1 + Math.sin(t * 2.3) * 0.07);
+    });
   }
 
   // west rocky point (reed bay anchor)
@@ -733,6 +837,49 @@ export function populateWorld(scene, ctx) {
   colliders.push({ x: -15, z: 54, r: 4.9 });
   lantern(-10.6, groundHeight(-10.6, 50.5), 50.5);
 
+  // Keeper's shop stall beside the cabin: counter, awning, rods, bait jars.
+  {
+    const shop = new THREE.Group();
+    const counter = shadowed(new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.95, 0.95), wood));
+    counter.position.y = 0.48; shop.add(counter);
+    const top = shadowed(new THREE.Mesh(new THREE.BoxGeometry(2.95, 0.1, 1.12), woodDark));
+    top.position.y = 1.0; shop.add(top);
+    for (const px of [-1.32, 1.32]) {
+      const post = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 2.5, 8), woodDark));
+      post.position.set(px, 1.25, -0.42); shop.add(post);
+    }
+    const awning = shadowed(new THREE.Mesh(new THREE.BoxGeometry(3.25, 0.08, 1.65),
+      std(null, 0xb5542f, 0.92)));
+    awning.position.set(0, 2.52, -0.08); awning.rotation.x = -0.24; shop.add(awning);
+    for (let i = 0; i < 5; i++) { // awning stripes
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.09, 1.66),
+        std(null, 0xf2e3c2, 0.92));
+      stripe.position.set(-1.3 + i * 0.65, 2.53, -0.08); stripe.rotation.x = -0.24; shop.add(stripe);
+    }
+    const sign = shadowed(new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.42, 0.07), woodDark));
+    sign.position.set(0, 2.08, -0.62); shop.add(sign);
+    for (let i = 0; i < 4; i++) { // bait jars with coloured lids
+      const jar = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.3, 12),
+        new THREE.MeshStandardMaterial({ color: 0xcfe8ee, transparent: true, opacity: 0.55, roughness: 0.15 }));
+      jar.position.set(-1.0 + i * 0.42, 1.2, -0.18); shop.add(jar);
+      const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.06, 12),
+        std(null, [0xc9553e, 0x4d7d3c, 0xc9a24d, 0x3f6f9e][i], 0.6));
+      lid.position.set(-1.0 + i * 0.42, 1.38, -0.18); shop.add(lid);
+    }
+    for (let i = 0; i < 3; i++) { // display rods leaning on the stall
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.024, 2.5, 7),
+        std(null, [0x2e4a56, 0x6e4423, 0x7a2e35][i], 0.45));
+      rod.position.set(1.52 + i * 0.14, 1.18, 0.25 - i * 0.1);
+      rod.rotation.z = 0.34; rod.rotation.x = -0.08; shop.add(rod);
+    }
+    shop.position.set(SHOP_POS.x, groundHeight(SHOP_POS.x, SHOP_POS.z), SHOP_POS.z);
+    shop.rotation.y = 0.35;
+    scene.add(shop);
+    colliders.push({ x: SHOP_POS.x, z: SHOP_POS.z, r: 1.55 });
+    colliders.push({ x: NPC_POS.x, z: NPC_POS.z, r: 0.55 });
+    lantern(SHOP_POS.x + 2.1, groundHeight(SHOP_POS.x + 2.1, SHOP_POS.z - 1), SHOP_POS.z - 1);
+  }
+
   // trees
   function pine(x, z, s = 1, baseY = null) {
     const y = baseY ?? groundHeight(x, z);
@@ -799,6 +946,20 @@ export function populateWorld(scene, ctx) {
   broadleaf(ISLETS[2].x + 0.4, ISLETS[2].z + 2.6, 0.85);
   broadleaf(ISLETS[3].x - 1.8, ISLETS[3].z - 1.2, 1.0);
   pine(ISLETS[3].x + 2.2, ISLETS[3].z + 1.6, 0.95);
+  // Willow River banks: willows/pines on the dry footing, cliffs behind
+  for (const [x, z, s, broad] of [
+    [70, -76, 1.1, 1], [102, -72, 1.2, 0], [104, -96, 1.3, 0], [71, -100, 1.05, 1],
+    [72, -122, 1.2, 0], [107, -128, 1.15, 1], [76, -148, 1.25, 0], [102, -152, 1.1, 1],
+    [76, -162, 1.0, 1], [100, -164, 1.2, 0], [66, -60, 1.0, 1], [98, -60, 1.1, 0],
+  ]) {
+    if (broad) broadleaf(x, z, s); else pine(x, z, s);
+  }
+  signPost(RIVER_GATE.x - 10.5, groundHeight(RIVER_GATE.x - 10.5, RIVER_GATE.z + 3),
+    RIVER_GATE.z + 3, -0.7);
+  signPost(76, groundHeight(76, -150), -150, 0.9);
+  lantern(72, groundHeight(72, -104), -104);
+  lantern(109, groundHeight(109, -140), -140);
+  lantern(78, groundHeight(78, -158), -158);
 
   // rocks
   function rock(x, z, s, baseY = null) {
@@ -1049,6 +1210,7 @@ export function populateWorld(scene, ctx) {
   scene.add(dock);
 
   function update(t, dt, center = null) {
+    for (const fn of animated) fn(t, dt);
     ctx.waterUniforms.uTime.value = t;
     ctx.updateRain(dt, center);
     for (const c of clouds) {
