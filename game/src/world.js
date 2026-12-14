@@ -9,27 +9,58 @@ import {
 
 export const SPAWN = { x: 0, z: 43 };
 export const DOCK = { x: 0, zNear: 40, zFar: 17.5, halfWidth: 1.7, deckY: 0.72 };
-export const ISLAND = { x: 32, z: -40, r: 12 };
-export const REEDS = { x: -40, z: -8, r: 9 };
+export const ISLAND = { x: 34, z: -44, r: 13, name: 'Pine Island' };
+export const ISLETS = [
+  { x: -58, z: -54, r: 7.5, name: 'Heron Islet' },
+  { x: 68, z: -16, r: 6.5, name: 'Lantern Islet' },
+  { x: -20, z: -86, r: 8.5, name: 'Mist Islet' },
+  { x: 54, z: -92, r: 7, name: 'Amber Islet' },
+];
+export const ALL_ISLANDS = [ISLAND, ...ISLETS];
+export const REEDS = { x: -42, z: -10, r: 9 };
 export const BOAT_START = { x: 5.6, z: 24, heading: Math.PI }; // bow pointing north (-z)
 export const SPOTS = [
   { id: 'dock', name: 'Dock End', x: 0, z: 15.5, label: 'Dock End spot' },
-  { id: 'island', name: 'Island Shore', x: ISLAND.x - 6, z: ISLAND.z + 7, label: 'Island spot' },
+  { id: 'island', name: 'Island Shore', x: ISLAND.x - 7, z: ISLAND.z + 8, label: 'Island spot' },
   { id: 'reeds', name: 'Reed Bay', x: REEDS.x, z: REEDS.z, label: 'Reed Bay spot' },
-  { id: 'deep', name: 'Open Water', x: -6, z: -34, label: 'Open water' },
+  { id: 'deep', name: 'Open Water', x: -8, z: -42, label: 'Open water' },
+  { id: 'island', name: 'Heron Islet', x: -58, z: -46, label: 'Heron Islet spot' },
+  { id: 'island', name: 'Lantern Islet', x: 68, z: -9, label: 'Lantern Islet spot' },
+  { id: 'deep', name: 'Mist Islet', x: -20, z: -78, label: 'Mist Islet spot' },
+  { id: 'deep', name: 'Amber Islet', x: 54, z: -85, label: 'Amber Islet spot' },
 ];
 
 let seed = 987654;
 function rnd() { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }
 function rr(a, b) { return a + rnd() * (b - a); }
 
+// Island profile shared by the terrain mesh, feet, trees and disembarking, so
+// the visible surface and the walk height are always the same surface.
+function islandHeight(isl, di) {
+  const u = di / isl.r;
+  const peak = isl === ISLAND ? 1.0 : 0.82;
+  const pts = [[0, peak], [0.55, peak * 0.92], [0.78, peak * 0.72],
+    [0.9, peak * 0.42], [0.98, 0.14], [1.08, -0.28], [1.22, -0.85], [1.45, -1.4]];
+  if (u >= pts[pts.length - 1][0]) return -1.4;
+  for (let i = 1; i < pts.length; i++) {
+    if (u <= pts[i][0]) {
+      const [u0, h0] = pts[i - 1], [u1, h1] = pts[i];
+      const t = (u - u0) / (u1 - u0);
+      const s = t * t * (3 - 2 * t);
+      return h0 + (h1 - h0) * s;
+    }
+  }
+  return -1.4;
+}
+
 export function groundHeight(x, z) {
   if (Math.abs(x - DOCK.x) <= DOCK.halfWidth && z >= DOCK.zFar && z <= DOCK.zNear + 1) return DOCK.deckY;
-  const di = Math.hypot(x - ISLAND.x, z - ISLAND.z);
-  if (di < ISLAND.r + 2.5) {
-    const t = Math.max(0, 1 - di / (ISLAND.r + 2.5));
-    return -0.6 + t * t * 1.35;
+  let h = -1.4;
+  for (const isl of ALL_ISLANDS) {
+    const di = Math.hypot(x - isl.x, z - isl.z);
+    if (di < isl.r * 1.45) h = Math.max(h, islandHeight(isl, di));
   }
+  if (h > -1.4) return h;
   if (z > 31) {
     const shore = Math.min(1, (z - 31) / 9);
     return -0.55 + shore * 1.05 + Math.max(0, z - 58) * 0.035
@@ -40,30 +71,38 @@ export function groundHeight(x, z) {
 
 export function isWalkable(x, z) {
   if (Math.abs(x - DOCK.x) <= DOCK.halfWidth && z >= DOCK.zFar - 0.4 && z <= DOCK.zNear + 1.2) return true;
-  if (z >= 35.4 && z <= 104 && Math.abs(x) <= 80) return true;
-  if (Math.hypot(x - ISLAND.x, z - ISLAND.z) <= ISLAND.r - 0.7) return true;
+  if (z >= 35.4 && z <= 112 && Math.abs(x) <= 96) return true;
+  for (const isl of ALL_ISLANDS) {
+    if (Math.hypot(x - isl.x, z - isl.z) <= isl.r * 0.96) return true;
+  }
   return false;
 }
 
 export function isBoatWater(x, z) {
-  if (Math.hypot(x, z + 6) > 94) return false;
+  if (Math.hypot(x, z + 18) > 128) return false;
   if (z > 33.6) return false;
-  if (Math.hypot(x - ISLAND.x, z - ISLAND.z) < ISLAND.r + 2.6) return false;
+  for (const isl of ALL_ISLANDS) {
+    if (Math.hypot(x - isl.x, z - isl.z) < isl.r + 2.4) return false;
+  }
   if (Math.abs(x - DOCK.x) < 3.1 && z > DOCK.zFar - 2.4 && z < DOCK.zNear + 1) return false;
-  if (Math.hypot(x + 47, z - 4) < 6) return false; // west rocks
+  if (Math.hypot(x + 50, z - 2) < 6) return false; // west rocks
   return true;
 }
 
 export function placeName(x, z, mode) {
   if (mode === 'boat') return '🚤 On the lake';
-  if (Math.hypot(x - ISLAND.x, z - ISLAND.z) < ISLAND.r + 3) return '🏝️ Pine Island';
+  for (const isl of ALL_ISLANDS) {
+    if (Math.hypot(x - isl.x, z - isl.z) < isl.r + 3) return `🏝️ ${isl.name}`;
+  }
   if (Math.abs(x) <= 3 && z >= DOCK.zFar - 2 && z <= DOCK.zNear + 2) return '⚓ Amberline Dock';
   if (z > 46) return '🌲 South Shore';
   return '🌅 Lakeside';
 }
 
 function std(map, color, rough = 0.9, extra = {}) {
-  return new THREE.MeshStandardMaterial({ map, color, roughness: rough, metalness: 0.02, ...extra });
+  return new THREE.MeshStandardMaterial({
+    map, color, roughness: rough, metalness: 0.02,
+    bumpMap: map || null, bumpScale: map ? 0.55 : 0, ...extra });
 }
 
 export function buildWorld(scene) {
@@ -79,7 +118,7 @@ export function buildWorld(scene) {
   tex.wood.repeat.set(1, 1); tex.leaf.repeat.set(2, 2); tex.pine.repeat.set(2, 2);
 
   // ---- sky, sun, fog, lights -------------------------------------------------
-  scene.fog = new THREE.Fog(0xd9a37e, 85, 265);
+  scene.fog = new THREE.Fog(0xd9a37e, 95, 340);
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(330, 32, 18),
     new THREE.ShaderMaterial({
@@ -113,7 +152,7 @@ export function buildWorld(scene) {
   const sun = new THREE.DirectionalLight(0xffb877, 1.35);
   sun.position.set(-55, 34, -82);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.mapSize.set(1536, 1536);
   sun.shadow.camera.left = -46; sun.shadow.camera.right = 46;
   sun.shadow.camera.top = 46; sun.shadow.camera.bottom = -46;
   sun.shadow.camera.near = 8; sun.shadow.camera.far = 230;
@@ -127,10 +166,10 @@ export function buildWorld(scene) {
   const waterUniforms = {
     uTime: { value: 0 },
     uSunDir: { value: new THREE.Vector3(-0.55, 0.22, -0.82).normalize() },
-    uIsland: { value: new THREE.Vector2(ISLAND.x, ISLAND.z) },
+    uIslands: { value: ALL_ISLANDS.map((i) => new THREE.Vector3(i.x, i.z, i.r)) },
   };
   const water = new THREE.Mesh(
-    new THREE.CircleGeometry(150, 72),
+    new THREE.CircleGeometry(215, 96),
     new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
       uniforms: waterUniforms,
@@ -145,7 +184,7 @@ export function buildWorld(scene) {
           gl_Position = projectionMatrix * viewMatrix * wp;
         }`,
       fragmentShader: `
-        uniform float uTime; uniform vec3 uSunDir; uniform vec2 uIsland;
+        uniform float uTime; uniform vec3 uSunDir; uniform vec3 uIslands[5];
         varying vec3 vWorld; varying float vWave;
         float ripple(vec2 p, float t){
           return sin(p.x * 2.6 + t * 2.1) * sin(p.y * 2.2 - t * 1.7)
@@ -168,8 +207,10 @@ export function buildWorld(scene) {
           col += vec3(1.0, 0.62, 0.32) * (spec * 1.9 + sparkle);
           float foamLine = sin(uTime * 1.7 + vWorld.x * 0.55) * 0.5;
           float foam = smoothstep(1.7, 0.15, abs(vWorld.z - 35.2 + foamLine * 0.35));
-          float di = distance(vWorld.xz, uIsland);
-          foam += smoothstep(1.9, 0.2, abs(di - 13.4 + foamLine * 0.3));
+          for (int i = 0; i < 5; i++) {
+            float di = distance(vWorld.xz, uIslands[i].xy);
+            foam += smoothstep(1.9, 0.2, abs(di - (uIslands[i].z + 1.2) + foamLine * 0.3));
+          }
           float dockFoam = smoothstep(1.1, 0.1, abs(abs(vWorld.x) - 1.9))
                          * step(16.5, vWorld.z) * step(vWorld.z, 41.0);
           foam = clamp(foam + dockFoam * 0.7, 0.0, 1.0);
@@ -184,13 +225,13 @@ export function buildWorld(scene) {
   scene.add(water);
 
   // lake bed (seen through the clear shallows)
-  const bed = new THREE.Mesh(new THREE.CircleGeometry(150, 48),
+  const bed = new THREE.Mesh(new THREE.CircleGeometry(215, 64),
     std(tex.sand, 0x8a7a58, 1));
   bed.rotation.x = -Math.PI / 2; bed.position.y = -1.55;
   scene.add(bed);
 
   // ---- south shore terrain ---------------------------------------------------
-  const shoreGeo = new THREE.PlaneGeometry(190, 86, 72, 34);
+  const shoreGeo = new THREE.PlaneGeometry(240, 86, 96, 40);
   shoreGeo.rotateX(-Math.PI / 2);
   {
     const pos = shoreGeo.attributes.position;
@@ -205,9 +246,19 @@ export function buildWorld(scene) {
   shore.receiveShadow = true;
   scene.add(shore);
 
-  const beach = new THREE.Mesh(new THREE.PlaneGeometry(190, 11, 48, 4), std(tex.sand, 0xffffff, 1));
-  beach.rotation.x = -Math.PI / 2;
-  beach.position.set(0, 0.06, 35.6);
+  // beach strip displaced onto the same groundHeight the feet use
+  const beachGeo = new THREE.PlaneGeometry(240, 11, 96, 8);
+  beachGeo.rotateX(-Math.PI / 2);
+  {
+    const pos = beachGeo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), z = pos.getZ(i) + 35.6;
+      pos.setY(i, groundHeight(x, z) + 0.025);
+      pos.setZ(i, z);
+    }
+    beachGeo.computeVertexNormals();
+  }
+  const beach = new THREE.Mesh(beachGeo, std(tex.sand, 0xffffff, 1));
   beach.receiveShadow = true;
   scene.add(beach);
 
@@ -220,25 +271,54 @@ export function buildWorld(scene) {
   path.receiveShadow = true;
   scene.add(path);
 
-  // ---- island ----------------------------------------------------------------
-  const island = new THREE.Group();
-  const islandSand = new THREE.Mesh(new THREE.CylinderGeometry(ISLAND.r + 1.6, ISLAND.r + 3.4, 1.5, 36),
-    std(tex.sand, 0xffffff, 1));
-  islandSand.position.y = -0.55; islandSand.receiveShadow = true;
-  island.add(islandSand);
-  const islandTop = new THREE.Mesh(new THREE.CylinderGeometry(ISLAND.r - 0.6, ISLAND.r + 0.8, 1.1, 36),
-    std(tex.grass, 0xf2ffe8, 1));
-  islandTop.position.y = 0.28; islandTop.receiveShadow = true;
-  island.add(islandTop);
-  island.position.set(ISLAND.x, 0, ISLAND.z);
-  scene.add(island);
+  // ---- islands: polar terrain built from groundHeight itself -----------------
+  function islandTerrain(isl) {
+    const rings = 22, segs = 56, maxR = isl.r * 1.45;
+    const positions = [], colors = [], uvs = [], index = [];
+    const sand = new THREE.Color(0xd8bd8e), grass = new THREE.Color(0xffffff),
+      wet = new THREE.Color(0x9a8461), tmp = new THREE.Color();
+    for (let ring = 0; ring <= rings; ring++) {
+      const rad = (ring / rings) * maxR;
+      for (let s = 0; s <= segs; s++) {
+        const a = (s / segs) * Math.PI * 2;
+        // gentle shoreline wobble, identical for mesh and height via radius scale
+        const wob = 1 + Math.sin(a * 3 + isl.x) * 0.03 + Math.sin(a * 7 + isl.z) * 0.015;
+        const x = isl.x + Math.cos(a) * rad * wob;
+        const z = isl.z + Math.sin(a) * rad * wob;
+        const h = groundHeight(x, z);
+        positions.push(x, h, z);
+        tmp.copy(h < 0.12 ? wet : h < 0.34 ? sand : grass);
+        if (h >= 0.12 && h < 0.34) tmp.lerp(grass, (h - 0.12) / 0.22 * 0.55);
+        colors.push(tmp.r, tmp.g, tmp.b);
+        uvs.push(x * 0.14, z * 0.14);
+      }
+    }
+    for (let ring = 0; ring < rings; ring++) {
+      for (let s = 0; s < segs; s++) {
+        const a = ring * (segs + 1) + s, b = a + segs + 1;
+        index.push(a, b, a + 1, b, b + 1, a + 1);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(index);
+    geo.computeVertexNormals();
+    const mat = std(tex.grass, 0xffffff, 1, { vertexColors: true });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+    return mesh;
+  }
+  for (const isl of ALL_ISLANDS) islandTerrain(isl);
 
   // west rocky point (reed bay anchor)
   const westPoint = new THREE.Mesh(new THREE.CylinderGeometry(6.5, 9, 2.2, 24), std(tex.rock, 0xffffff, 1));
-  westPoint.position.set(-48, -0.4, 3);
+  westPoint.position.set(-50, -0.4, 2);
   westPoint.castShadow = westPoint.receiveShadow = true;
   scene.add(westPoint);
-  colliders.push({ x: -48, z: 3, r: 6.4 });
+  colliders.push({ x: -50, z: 2, r: 6.4 });
 
   return { colliders, animated, sun, hemi, waterUniforms, tex, std, rnd, rr, glowSprite, cloudSprite };
 }
@@ -297,7 +377,11 @@ export function populateWorld(scene, ctx) {
   lantern(-1.35, DOCK.deckY, DOCK.zFar + 0.5);
   lantern(1.35, DOCK.deckY, 29);
   lantern(-2.6, groundHeight(-2.6, 41), 41);
-  lantern(ISLAND.x - 4, 0.85, ISLAND.z + 5);
+  lantern(ISLAND.x - 4, groundHeight(ISLAND.x - 4, ISLAND.z + 5), ISLAND.z + 5);
+  for (const isl of ISLETS) {
+    lantern(isl.x + isl.r * 0.35, groundHeight(isl.x + isl.r * 0.35, isl.z + isl.r * 0.3),
+      isl.z + isl.r * 0.3);
+  }
 
   function crate(x, y, z, s = 0.72) {
     const c = shadowed(new THREE.Mesh(new THREE.BoxGeometry(s, s, s), wood));
@@ -327,7 +411,11 @@ export function populateWorld(scene, ctx) {
     colliders.push({ x, z, r: 0.34 });
   }
   signPost(2.7, groundHeight(2.7, 40.5), 40.5, -0.4);
-  signPost(ISLAND.x - 7.5, 0.7, ISLAND.z + 6.5, 2.4);
+  signPost(ISLAND.x - 7.5, groundHeight(ISLAND.x - 7.5, ISLAND.z + 6.5), ISLAND.z + 6.5, 2.4);
+  for (const isl of ISLETS) {
+    signPost(isl.x - isl.r * 0.45, groundHeight(isl.x - isl.r * 0.45, isl.z + isl.r * 0.4),
+      isl.z + isl.r * 0.4, rr(0, 6.3));
+  }
   signPost(-8, groundHeight(-8, 47), 47, 0.7);
 
   // cabin on the south shore
@@ -398,8 +486,8 @@ export function populateWorld(scene, ctx) {
     return g;
   }
   // south forest (keep the spawn/dock/path clearing open)
-  for (let i = 0; i < 78; i++) {
-    const x = rr(-84, 84), z = rr(42, 102);
+  for (let i = 0; i < 125; i++) {
+    const x = rr(-96, 96), z = rr(42, 108);
     if (Math.abs(x) < 7 && z < 62) continue;
     if (Math.hypot(x + 15, z - 54) < 9) continue;
     if (Math.hypot(x - SPAWN.x, z - SPAWN.z) < 6) continue;
@@ -410,12 +498,22 @@ export function populateWorld(scene, ctx) {
   for (const [x, z] of [[-26, 40], [24, 41], [-44, 38], [48, 39], [-64, 34], [66, 33], [13, 44], [-12, 43]]) {
     if (rnd() > 0.5) pine(x, z, rr(1, 1.45)); else broadleaf(x, z, rr(0.95, 1.3));
   }
-  // island trees
-  pine(ISLAND.x + 3.5, ISLAND.z - 3, 1.35, 0.8);
-  pine(ISLAND.x - 2.5, ISLAND.z - 6, 1.1, 0.8);
-  broadleaf(ISLAND.x + 6.5, ISLAND.z + 2.5, 1.05, 0.75);
-  broadleaf(ISLAND.x - 6, ISLAND.z - 1, 0.9, 0.75);
-  pine(ISLAND.x + 0.5, ISLAND.z + 7.5, 0.85, 0.7);
+  // island trees, rooted at the shared groundHeight surface
+  pine(ISLAND.x + 3.5, ISLAND.z - 3, 1.35);
+  pine(ISLAND.x - 2.5, ISLAND.z - 6, 1.1);
+  broadleaf(ISLAND.x + 6.5, ISLAND.z + 2.5, 1.05);
+  broadleaf(ISLAND.x - 6, ISLAND.z - 1, 0.9);
+  pine(ISLAND.x + 0.5, ISLAND.z + 7.5, 0.85);
+  // small islets: each with its own character
+  pine(ISLETS[0].x - 1.5, ISLETS[0].z - 1, 1.05);
+  broadleaf(ISLETS[0].x + 2.2, ISLETS[0].z + 1.4, 0.8);
+  broadleaf(ISLETS[1].x, ISLETS[1].z - 1.6, 0.95);
+  pine(ISLETS[1].x + 2.4, ISLETS[1].z + 1.2, 0.8);
+  pine(ISLETS[2].x - 2, ISLETS[2].z - 2, 1.2);
+  pine(ISLETS[2].x + 2.6, ISLETS[2].z - 0.5, 0.9);
+  broadleaf(ISLETS[2].x + 0.4, ISLETS[2].z + 2.6, 0.85);
+  broadleaf(ISLETS[3].x - 1.8, ISLETS[3].z - 1.2, 1.0);
+  pine(ISLETS[3].x + 2.2, ISLETS[3].z + 1.6, 0.95);
 
   // rocks
   function rock(x, z, s, baseY = null) {
@@ -433,14 +531,17 @@ export function populateWorld(scene, ctx) {
     if (s > 0.55) colliders.push({ x, z, r: s * 0.92 });
     return m;
   }
-  for (let i = 0; i < 42; i++) {
+  for (let i = 0; i < 64; i++) {
     const side = rnd();
-    if (side < 0.45) rock(rr(-78, 78), rr(34.5, 44), rr(0.35, 1.5));
-    else if (side < 0.7) rock(ISLAND.x + rr(-11, 11), ISLAND.z + rr(-11, 11), rr(0.4, 1.3), 0.35);
-    else rock(rr(-70, 70), rr(-58, 28), rr(0.5, 1.7), -0.55);
+    if (side < 0.4) rock(rr(-90, 90), rr(34.5, 44), rr(0.35, 1.5));
+    else if (side < 0.68) {
+      const isl = ALL_ISLANDS[(rnd() * ALL_ISLANDS.length) | 0];
+      const a = rnd() * 6.3, r = isl.r * rr(0.55, 1.05);
+      rock(isl.x + Math.cos(a) * r, isl.z + Math.sin(a) * r, rr(0.4, 1.25));
+    } else rock(rr(-95, 95), rr(-105, 28), rr(0.5, 1.7), -0.55);
   }
   rock(REEDS.x - 5, REEDS.z - 4, 1.9, -0.5); rock(REEDS.x + 6, REEDS.z + 3, 1.4, -0.55);
-  rock(-47, 3, 2.6, 0.4); rock(-44, 7, 1.7, 0.1);
+  rock(-50, 2, 2.6, 0.4); rock(-46, 6, 1.7, 0.1);
 
   // reeds + lily pads
   const reedMat = std(null, 0x4d7d3c, 1);
@@ -462,8 +563,9 @@ export function populateWorld(scene, ctx) {
   }
   reedCluster(REEDS.x, REEDS.z, 130, 6.5);
   reedCluster(-18, 33.5, 80, 7); reedCluster(20, 33.8, 80, 7);
-  reedCluster(ISLAND.x - 11, ISLAND.z + 6, 60, 3.4);
-  reedCluster(-44, -2, 70, 4);
+  reedCluster(ISLAND.x - 12, ISLAND.z + 7, 60, 3.4);
+  reedCluster(-46, -4, 70, 4);
+  for (const isl of ISLETS) reedCluster(isl.x - isl.r - 1.5, isl.z + isl.r * 0.5, 42, 2.6);
   const lilyMat = std(null, 0x3f7d46, 0.75);
   const flowerMat = std(null, 0xf2a7c3, 0.6);
   for (let i = 0; i < 46; i++) {
@@ -481,14 +583,17 @@ export function populateWorld(scene, ctx) {
 
   // grass tufts + flowers on land
   const tuft = new THREE.ConeGeometry(0.3, 0.75, 6);
-  const tufts = new THREE.InstancedMesh(tuft, std(tex.leaf, 0xbfe8a8, 1), 380);
+  const tufts = new THREE.InstancedMesh(tuft, std(tex.leaf, 0xbfe8a8, 1), 720);
   {
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
     let placed = 0, guard = 0;
-    while (placed < 380 && guard++ < 6000) {
+    while (placed < 720 && guard++ < 12000) {
       let x, z;
-      if (placed < 90) { const a = rnd() * 6.3, r = rnd() * 10.5; x = ISLAND.x + Math.cos(a) * r; z = ISLAND.z + Math.sin(a) * r; }
-      else { x = rr(-80, 80); z = rr(37, 96); }
+      if (placed < 260) {
+        const isl = ALL_ISLANDS[(rnd() * ALL_ISLANDS.length) | 0];
+        const a = rnd() * 6.3, r = rnd() * isl.r * 0.92;
+        x = isl.x + Math.cos(a) * r; z = isl.z + Math.sin(a) * r;
+      } else { x = rr(-92, 92); z = rr(37, 104); }
       const y = groundHeight(x, z);
       if (y < 0.12) continue;
       e.set(rr(-0.16, 0.16), rnd() * 6.3, rr(-0.16, 0.16)); q.setFromEuler(e);
@@ -506,7 +611,7 @@ export function populateWorld(scene, ctx) {
   for (let i = 0; i < 26; i++) {
     const a = (i / 26) * Math.PI * 2 + rr(-0.07, 0.07);
     if (Math.sin(a) > 0.82) continue; // keep the south forest skyline lower
-    const dist = rr(168, 225), h = rr(34, 74), r = rr(30, 58);
+    const dist = rr(205, 275), h = rr(40, 88), r = rr(34, 66);
     const geo = new THREE.ConeGeometry(r, h, 9, 4);
     const pos = geo.attributes.position;
     for (let k = 0; k < pos.count; k++) {
@@ -529,10 +634,10 @@ export function populateWorld(scene, ctx) {
   // clouds, birds, fireflies, dragonflies
   const cloudTex = ctx.cloudSprite();
   const clouds = [];
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 24; i++) {
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: cloudTex, transparent: true, depthWrite: false, opacity: rr(0.5, 0.92) }));
-    const a = rnd() * 6.3, d = rr(120, 240);
+      map: cloudTex, transparent: true, depthWrite: false, opacity: rr(0.45, 0.9) }));
+    const a = rnd() * 6.3, d = rr(130, 280);
     sp.position.set(Math.cos(a) * d, rr(42, 78), Math.sin(a) * d - 20);
     sp.scale.set(rr(52, 110), rr(15, 30), 1);
     scene.add(sp); clouds.push(sp);
