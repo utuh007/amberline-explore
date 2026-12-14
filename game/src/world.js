@@ -1,0 +1,624 @@
+// The lake world: sky, water, shores, dock, cabin, island, forest, spots.
+// One hand-tuned map with a clear layout: spawn on the south shore, dock reaching
+// north into the lake, boat beside it, island north-east, reed bay north-west.
+
+import {
+  woodTexture, grassTexture, sandTexture, rockTexture, barkTexture,
+  leafTexture, clothTexture, cloudSprite, glowSprite,
+} from './textures.js';
+
+export const SPAWN = { x: 0, z: 43 };
+export const DOCK = { x: 0, zNear: 40, zFar: 17.5, halfWidth: 1.7, deckY: 0.72 };
+export const ISLAND = { x: 32, z: -40, r: 12 };
+export const REEDS = { x: -40, z: -8, r: 9 };
+export const BOAT_START = { x: 5.6, z: 24, heading: Math.PI }; // bow pointing north (-z)
+export const SPOTS = [
+  { id: 'dock', name: 'Dock End', x: 0, z: 15.5, label: 'Dock End spot' },
+  { id: 'island', name: 'Island Shore', x: ISLAND.x - 6, z: ISLAND.z + 7, label: 'Island spot' },
+  { id: 'reeds', name: 'Reed Bay', x: REEDS.x, z: REEDS.z, label: 'Reed Bay spot' },
+  { id: 'deep', name: 'Open Water', x: -6, z: -34, label: 'Open water' },
+];
+
+let seed = 987654;
+function rnd() { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }
+function rr(a, b) { return a + rnd() * (b - a); }
+
+export function groundHeight(x, z) {
+  if (Math.abs(x - DOCK.x) <= DOCK.halfWidth && z >= DOCK.zFar && z <= DOCK.zNear + 1) return DOCK.deckY;
+  const di = Math.hypot(x - ISLAND.x, z - ISLAND.z);
+  if (di < ISLAND.r + 2.5) {
+    const t = Math.max(0, 1 - di / (ISLAND.r + 2.5));
+    return -0.6 + t * t * 1.35;
+  }
+  if (z > 31) {
+    const shore = Math.min(1, (z - 31) / 9);
+    return -0.55 + shore * 1.05 + Math.max(0, z - 58) * 0.035
+      + Math.sin(x * 0.08) * 0.12 * shore;
+  }
+  return -1.4;
+}
+
+export function isWalkable(x, z) {
+  if (Math.abs(x - DOCK.x) <= DOCK.halfWidth && z >= DOCK.zFar - 0.4 && z <= DOCK.zNear + 1.2) return true;
+  if (z >= 35.4 && z <= 104 && Math.abs(x) <= 80) return true;
+  if (Math.hypot(x - ISLAND.x, z - ISLAND.z) <= ISLAND.r - 0.7) return true;
+  return false;
+}
+
+export function isBoatWater(x, z) {
+  if (Math.hypot(x, z + 6) > 94) return false;
+  if (z > 33.6) return false;
+  if (Math.hypot(x - ISLAND.x, z - ISLAND.z) < ISLAND.r + 2.6) return false;
+  if (Math.abs(x - DOCK.x) < 3.1 && z > DOCK.zFar - 2.4 && z < DOCK.zNear + 1) return false;
+  if (Math.hypot(x + 47, z - 4) < 6) return false; // west rocks
+  return true;
+}
+
+export function placeName(x, z, mode) {
+  if (mode === 'boat') return '🚤 On the lake';
+  if (Math.hypot(x - ISLAND.x, z - ISLAND.z) < ISLAND.r + 3) return '🏝️ Pine Island';
+  if (Math.abs(x) <= 3 && z >= DOCK.zFar - 2 && z <= DOCK.zNear + 2) return '⚓ Amberline Dock';
+  if (z > 46) return '🌲 South Shore';
+  return '🌅 Lakeside';
+}
+
+function std(map, color, rough = 0.9, extra = {}) {
+  return new THREE.MeshStandardMaterial({ map, color, roughness: rough, metalness: 0.02, ...extra });
+}
+
+export function buildWorld(scene) {
+  const colliders = [];
+  const animated = [];
+  const tex = {
+    wood: woodTexture(), woodDark: woodTexture('#6e4525', '#472a12', '#8f5f36'),
+    grass: grassTexture(), sand: sandTexture(), rock: rockTexture(),
+    bark: barkTexture(), leaf: leafTexture(), pine: leafTexture('#22492a', '#335f36', '#4d7f47'),
+    roof: clothTexture('#7a4a38'), wall: woodTexture('#9a7350', '#6e4e2e', '#bd9468'),
+  };
+  tex.grass.repeat.set(26, 14); tex.sand.repeat.set(20, 3); tex.rock.repeat.set(3, 3);
+  tex.wood.repeat.set(1, 1); tex.leaf.repeat.set(2, 2); tex.pine.repeat.set(2, 2);
+
+  // ---- sky, sun, fog, lights -------------------------------------------------
+  scene.fog = new THREE.Fog(0xd9a37e, 85, 265);
+  const sky = new THREE.Mesh(
+    new THREE.SphereGeometry(330, 32, 18),
+    new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, fog: false,
+      uniforms: { sunDir: { value: new THREE.Vector3(-0.55, 0.16, -0.82).normalize() } },
+      vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+      fragmentShader: `
+        varying vec3 vDir; uniform vec3 sunDir;
+        float hash(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,45.164))) * 43758.5453); }
+        void main(){
+          float h = clamp(vDir.y, -0.08, 1.0);
+          vec3 horizon = vec3(0.98, 0.62, 0.38);
+          vec3 mid = vec3(0.72, 0.55, 0.62);
+          vec3 zenith = vec3(0.16, 0.28, 0.48);
+          vec3 col = mix(horizon, mid, smoothstep(0.0, 0.24, h));
+          col = mix(col, zenith, smoothstep(0.2, 0.72, h));
+          float sun = max(dot(normalize(vDir), sunDir), 0.0);
+          col += vec3(1.0, 0.55, 0.24) * pow(sun, 18.0) * 0.55;
+          col += vec3(1.0, 0.78, 0.5) * pow(sun, 240.0) * 1.6;
+          col += vec3(1.0, 0.9, 0.75) * smoothstep(0.9993, 0.9997, sun) * 2.2;
+          float star = step(0.9985, hash(floor(vDir * 220.0))) * smoothstep(0.35, 0.8, h);
+          col += vec3(star * 0.55);
+          gl_FragColor = vec4(col, 1.0);
+        }`,
+    }));
+  scene.add(sky);
+
+  const hemi = new THREE.HemisphereLight(0xffd9b0, 0x2e4a3a, 0.5);
+  scene.add(hemi);
+  const sun = new THREE.DirectionalLight(0xffb877, 1.35);
+  sun.position.set(-55, 34, -82);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.camera.left = -46; sun.shadow.camera.right = 46;
+  sun.shadow.camera.top = 46; sun.shadow.camera.bottom = -46;
+  sun.shadow.camera.near = 8; sun.shadow.camera.far = 230;
+  sun.shadow.bias = -0.0006;
+  scene.add(sun); scene.add(sun.target);
+  const bounce = new THREE.DirectionalLight(0x7fb6c9, 0.18);
+  bounce.position.set(30, 12, 60);
+  scene.add(bounce);
+
+  // ---- water -----------------------------------------------------------------
+  const waterUniforms = {
+    uTime: { value: 0 },
+    uSunDir: { value: new THREE.Vector3(-0.55, 0.22, -0.82).normalize() },
+    uIsland: { value: new THREE.Vector2(ISLAND.x, ISLAND.z) },
+  };
+  const water = new THREE.Mesh(
+    new THREE.CircleGeometry(150, 72),
+    new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false,
+      uniforms: waterUniforms,
+      vertexShader: `
+        uniform float uTime; varying vec3 vWorld; varying float vWave;
+        void main(){
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          float w = sin(wp.x * 0.32 + uTime * 1.25) * 0.055
+                  + sin(wp.z * 0.41 - uTime * 1.6) * 0.045
+                  + sin((wp.x + wp.z) * 0.16 + uTime * 0.8) * 0.05;
+          wp.y += w; vWave = w; vWorld = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }`,
+      fragmentShader: `
+        uniform float uTime; uniform vec3 uSunDir; uniform vec2 uIsland;
+        varying vec3 vWorld; varying float vWave;
+        float ripple(vec2 p, float t){
+          return sin(p.x * 2.6 + t * 2.1) * sin(p.y * 2.2 - t * 1.7)
+               + sin((p.x + p.y) * 1.35 - t * 1.2) * 0.7;
+        }
+        void main(){
+          vec3 viewDir = normalize(cameraPosition - vWorld);
+          float fres = pow(1.0 - max(viewDir.y, 0.0), 2.2);
+          vec3 deep = vec3(0.02, 0.14, 0.22);
+          vec3 shallow = vec3(0.13, 0.42, 0.47);
+          vec3 skyRef = vec3(0.96, 0.58, 0.36);
+          float shoreBand = smoothstep(14.0, 0.0, abs(vWorld.z - 36.0));
+          vec3 col = mix(deep, shallow, shoreBand * 0.55 + vWave * 2.2);
+          col = mix(col, skyRef, fres * 0.34);
+          vec3 n = normalize(vec3(ripple(vWorld.xz * 0.7, uTime) * 0.14, 1.0,
+                                  ripple(vWorld.zx * 0.6, -uTime) * 0.14));
+          vec3 hv = normalize(viewDir + uSunDir);
+          float spec = pow(max(dot(n, hv), 0.0), 190.0);
+          float sparkle = pow(max(dot(n, hv), 0.0), 46.0) * 0.35;
+          col += vec3(1.0, 0.62, 0.32) * (spec * 1.9 + sparkle);
+          float foamLine = sin(uTime * 1.7 + vWorld.x * 0.55) * 0.5;
+          float foam = smoothstep(1.7, 0.15, abs(vWorld.z - 35.2 + foamLine * 0.35));
+          float di = distance(vWorld.xz, uIsland);
+          foam += smoothstep(1.9, 0.2, abs(di - 13.4 + foamLine * 0.3));
+          float dockFoam = smoothstep(1.1, 0.1, abs(abs(vWorld.x) - 1.9))
+                         * step(16.5, vWorld.z) * step(vWorld.z, 41.0);
+          foam = clamp(foam + dockFoam * 0.7, 0.0, 1.0);
+          col = mix(col, vec3(0.96, 0.98, 0.97), foam * (0.32 + 0.24 * sin(uTime * 2.3 + vWorld.x)));
+          float alpha = mix(0.86, 0.97, fres);
+          gl_FragColor = vec4(col, alpha);
+        }`,
+    }));
+  water.rotation.x = -Math.PI / 2;
+  water.position.y = 0;
+  water.renderOrder = 2;
+  scene.add(water);
+
+  // lake bed (seen through the clear shallows)
+  const bed = new THREE.Mesh(new THREE.CircleGeometry(150, 48),
+    std(tex.sand, 0x8a7a58, 1));
+  bed.rotation.x = -Math.PI / 2; bed.position.y = -1.55;
+  scene.add(bed);
+
+  // ---- south shore terrain ---------------------------------------------------
+  const shoreGeo = new THREE.PlaneGeometry(190, 86, 72, 34);
+  shoreGeo.rotateX(-Math.PI / 2);
+  {
+    const pos = shoreGeo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), z = pos.getZ(i) + 74;
+      pos.setY(i, groundHeight(x, z) - 0.02);
+      pos.setZ(i, z);
+    }
+    shoreGeo.computeVertexNormals();
+  }
+  const shore = new THREE.Mesh(shoreGeo, std(tex.grass, 0xffffff, 1));
+  shore.receiveShadow = true;
+  scene.add(shore);
+
+  const beach = new THREE.Mesh(new THREE.PlaneGeometry(190, 11, 48, 4), std(tex.sand, 0xffffff, 1));
+  beach.rotation.x = -Math.PI / 2;
+  beach.position.set(0, 0.06, 35.6);
+  beach.receiveShadow = true;
+  scene.add(beach);
+
+  // dirt path: cabin -> dock
+  const path = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 26),
+    std(tex.sand, 0xb59a70, 1));
+  path.rotation.x = -Math.PI / 2;
+  path.rotation.z = 0.32;
+  path.position.set(-5.5, 0.52, 48);
+  path.receiveShadow = true;
+  scene.add(path);
+
+  // ---- island ----------------------------------------------------------------
+  const island = new THREE.Group();
+  const islandSand = new THREE.Mesh(new THREE.CylinderGeometry(ISLAND.r + 1.6, ISLAND.r + 3.4, 1.5, 36),
+    std(tex.sand, 0xffffff, 1));
+  islandSand.position.y = -0.55; islandSand.receiveShadow = true;
+  island.add(islandSand);
+  const islandTop = new THREE.Mesh(new THREE.CylinderGeometry(ISLAND.r - 0.6, ISLAND.r + 0.8, 1.1, 36),
+    std(tex.grass, 0xf2ffe8, 1));
+  islandTop.position.y = 0.28; islandTop.receiveShadow = true;
+  island.add(islandTop);
+  island.position.set(ISLAND.x, 0, ISLAND.z);
+  scene.add(island);
+
+  // west rocky point (reed bay anchor)
+  const westPoint = new THREE.Mesh(new THREE.CylinderGeometry(6.5, 9, 2.2, 24), std(tex.rock, 0xffffff, 1));
+  westPoint.position.set(-48, -0.4, 3);
+  westPoint.castShadow = westPoint.receiveShadow = true;
+  scene.add(westPoint);
+  colliders.push({ x: -48, z: 3, r: 6.4 });
+
+  return { colliders, animated, sun, hemi, waterUniforms, tex, std, rnd, rr, glowSprite, cloudSprite };
+}
+
+// ---- set dressing: dock, cabin, forest, rocks, reeds, mountains, life --------
+export function populateWorld(scene, ctx) {
+  const { colliders, animated, tex, std, rr } = ctx;
+  const wood = std(tex.wood, 0xffffff, 0.85);
+  const woodDark = std(tex.woodDark, 0xffffff, 0.9);
+  const rockMat = std(tex.rock, 0xffffff, 1);
+  const barkMat = std(tex.bark, 0xffffff, 1);
+  const pineMat = std(tex.pine, 0xffffff, 1);
+  const leafMat = std(tex.leaf, 0xffffff, 1);
+  const shadowed = (m) => { m.castShadow = true; m.receiveShadow = true; return m; };
+
+  // dock: individual planks, beams, posts, lanterns, crates, sign
+  const dock = new THREE.Group();
+  const plankGeo = new THREE.BoxGeometry(3.5, 0.14, 0.86);
+  for (let z = DOCK.zFar; z <= DOCK.zNear + 0.6; z += 0.94) {
+    const p = shadowed(new THREE.Mesh(plankGeo, rnd() > 0.28 ? wood : woodDark));
+    p.position.set((rnd() - 0.5) * 0.05, DOCK.deckY - 0.07, z);
+    p.rotation.y = (rnd() - 0.5) * 0.012;
+    dock.add(p);
+  }
+  for (const sx of [-1.45, 1.45]) {
+    const beam = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.3, DOCK.zNear - DOCK.zFar + 2), woodDark));
+    beam.position.set(sx, DOCK.deckY - 0.3, (DOCK.zFar + DOCK.zNear) / 2);
+    dock.add(beam);
+    for (let z = DOCK.zFar + 0.6; z <= DOCK.zNear; z += 3.6) {
+      const post = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 2.5, 9), woodDark));
+      post.position.set(sx, DOCK.deckY - 1.05, z);
+      dock.add(post);
+    }
+  }
+  const lanternLights = [];
+  function lantern(x, y, z, parent = scene) {
+    const g = new THREE.Group();
+    const pole = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 2.1, 8), woodDark));
+    pole.position.y = 1.05; g.add(pole);
+    const cage = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.44, 0.34),
+      new THREE.MeshStandardMaterial({ color: 0x2c2c30, roughness: 0.5, metalness: 0.6 }));
+    cage.position.y = 2.28; g.add(cage);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10),
+      new THREE.MeshBasicMaterial({ color: 0xffd9a0 }));
+    bulb.position.y = 2.28; g.add(bulb);
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: ctx.glowSprite(), transparent: true, depthWrite: false, opacity: 0.85 }));
+    glow.scale.setScalar(2.6); glow.position.y = 2.28; g.add(glow);
+    const light = new THREE.PointLight(0xffbe78, 1.7, 15, 1.8);
+    light.position.y = 2.3; g.add(light);
+    lanternLights.push({ light, glow, phase: rnd() * 9 });
+    g.position.set(x, y, z);
+    parent.add(g);
+    return g;
+  }
+  lantern(-1.35, DOCK.deckY, DOCK.zFar + 0.5);
+  lantern(1.35, DOCK.deckY, 29);
+  lantern(-2.6, groundHeight(-2.6, 41), 41);
+  lantern(ISLAND.x - 4, 0.85, ISLAND.z + 5);
+
+  function crate(x, y, z, s = 0.72) {
+    const c = shadowed(new THREE.Mesh(new THREE.BoxGeometry(s, s, s), wood));
+    c.position.set(x, y + s / 2, z); c.rotation.y = rnd() * 0.7;
+    scene.add(c);
+    const rim = shadowed(new THREE.Mesh(new THREE.BoxGeometry(s * 1.04, s * 0.16, s * 1.04), woodDark));
+    rim.position.set(x, y + s * 0.92, z); rim.rotation.y = c.rotation.y;
+    scene.add(rim);
+    colliders.push({ x, z, r: s * 0.72 });
+  }
+  crate(1.15, DOCK.deckY, 37.5); crate(1.2, DOCK.deckY + 0.72, 37.4, 0.56);
+  crate(-3.4, groundHeight(-3.4, 42), 42.4);
+  const barrel = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.32, 0.86, 14), woodDark));
+  barrel.position.set(-1.2, DOCK.deckY + 0.43, 34.5); scene.add(barrel);
+  colliders.push({ x: -1.2, z: 34.5, r: 0.5 });
+
+  function signPost(x, y, z, ry) {
+    const g = new THREE.Group();
+    const post = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 1.9, 8), woodDark));
+    post.position.y = 0.95; g.add(post);
+    const board = shadowed(new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.42, 0.07), wood));
+    board.position.y = 1.62; board.rotation.z = 0.04; g.add(board);
+    const board2 = shadowed(new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.34, 0.07), woodDark));
+    board2.position.y = 1.18; board2.rotation.y = 0.5; g.add(board2);
+    g.position.set(x, y, z); g.rotation.y = ry;
+    scene.add(g);
+    colliders.push({ x, z, r: 0.34 });
+  }
+  signPost(2.7, groundHeight(2.7, 40.5), 40.5, -0.4);
+  signPost(ISLAND.x - 7.5, 0.7, ISLAND.z + 6.5, 2.4);
+  signPost(-8, groundHeight(-8, 47), 47, 0.7);
+
+  // cabin on the south shore
+  const cabin = new THREE.Group();
+  const walls = shadowed(new THREE.Mesh(new THREE.BoxGeometry(7.4, 3.4, 5.6), std(tex.wall, 0xffffff, 0.95)));
+  walls.position.y = 1.7; cabin.add(walls);
+  const roofMat = std(tex.roof, 0xffffff, 1);
+  for (const s of [-1, 1]) {
+    const roof = shadowed(new THREE.Mesh(new THREE.BoxGeometry(8.3, 0.18, 3.9), roofMat));
+    roof.position.set(0, 4.35, s * 1.62); roof.rotation.x = -s * 0.62;
+    cabin.add(roof);
+  }
+  const door = new THREE.Mesh(new THREE.BoxGeometry(1.05, 2.2, 0.1), woodDark);
+  door.position.set(1.4, 1.1, -2.84); cabin.add(door);
+  for (const wx of [-2.2, 2.9]) {
+    const win = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.05, 0.08),
+      new THREE.MeshBasicMaterial({ color: 0xffc978 }));
+    win.position.set(wx, 1.95, -2.84); cabin.add(win);
+    const frame = shadowed(new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.2, 0.05), woodDark));
+    frame.position.set(wx, 1.95, -2.8); cabin.add(frame);
+    win.position.z = -2.86;
+  }
+  const chimney = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.8, 0.7), rockMat));
+  chimney.position.set(-2.6, 4.9, 0.8); cabin.add(chimney);
+  const porch = shadowed(new THREE.Mesh(new THREE.BoxGeometry(7.8, 0.22, 1.9), wood));
+  porch.position.set(0, 0.32, -3.6); cabin.add(porch);
+  cabin.position.set(-15, groundHeight(-15, 54) - 0.1, 54);
+  cabin.rotation.y = 0.22;
+  scene.add(cabin);
+  colliders.push({ x: -15, z: 54, r: 4.6 });
+  lantern(-10.6, groundHeight(-10.6, 50.5), 50.5);
+
+  // trees
+  function pine(x, z, s = 1, baseY = null) {
+    const y = baseY ?? groundHeight(x, z);
+    const g = new THREE.Group();
+    const trunk = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.17 * s, 0.3 * s, 2.6 * s, 8), barkMat));
+    trunk.position.y = 1.3 * s; g.add(trunk);
+    const tiers = [[2.3, 3.4, 2.7], [1.8, 3.0, 4.1], [1.25, 2.5, 5.4], [0.68, 1.7, 6.6]];
+    for (const [r, h, cy] of tiers) {
+      const cone = shadowed(new THREE.Mesh(new THREE.ConeGeometry(r * s, h * s, 10), pineMat));
+      cone.position.y = cy * s;
+      cone.rotation.y = rnd() * 3;
+      g.add(cone);
+    }
+    g.position.set(x, y - 0.15, z);
+    g.rotation.y = rnd() * 6.3;
+    g.rotation.z = (rnd() - 0.5) * 0.045;
+    scene.add(g);
+    colliders.push({ x, z, r: 0.55 * s });
+    return g;
+  }
+  function broadleaf(x, z, s = 1, baseY = null) {
+    const y = baseY ?? groundHeight(x, z);
+    const g = new THREE.Group();
+    const trunk = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.22 * s, 0.38 * s, 3.1 * s, 8), barkMat));
+    trunk.position.y = 1.55 * s; trunk.rotation.z = (rnd() - 0.5) * 0.14; g.add(trunk);
+    for (let i = 0; i < 5; i++) {
+      const blob = shadowed(new THREE.Mesh(
+        new THREE.IcosahedronGeometry(rr(1.25, 1.95) * s, 1), i % 2 ? leafMat : pineMat));
+      blob.position.set(rr(-1.3, 1.3) * s, rr(3.6, 5.4) * s, rr(-1.3, 1.3) * s);
+      blob.scale.y = 0.82;
+      g.add(blob);
+    }
+    g.position.set(x, y - 0.15, z);
+    scene.add(g);
+    colliders.push({ x, z, r: 0.6 * s });
+    return g;
+  }
+  // south forest (keep the spawn/dock/path clearing open)
+  for (let i = 0; i < 78; i++) {
+    const x = rr(-84, 84), z = rr(42, 102);
+    if (Math.abs(x) < 7 && z < 62) continue;
+    if (Math.hypot(x + 15, z - 54) < 9) continue;
+    if (Math.hypot(x - SPAWN.x, z - SPAWN.z) < 6) continue;
+    const s = rr(0.85, 1.7) * (z > 74 ? 1.35 : 1);
+    if (rnd() > 0.42) pine(x, z, s); else broadleaf(x, z, s * 0.92);
+  }
+  // shoreline trees framing the lake
+  for (const [x, z] of [[-26, 40], [24, 41], [-44, 38], [48, 39], [-64, 34], [66, 33], [13, 44], [-12, 43]]) {
+    if (rnd() > 0.5) pine(x, z, rr(1, 1.45)); else broadleaf(x, z, rr(0.95, 1.3));
+  }
+  // island trees
+  pine(ISLAND.x + 3.5, ISLAND.z - 3, 1.35, 0.8);
+  pine(ISLAND.x - 2.5, ISLAND.z - 6, 1.1, 0.8);
+  broadleaf(ISLAND.x + 6.5, ISLAND.z + 2.5, 1.05, 0.75);
+  broadleaf(ISLAND.x - 6, ISLAND.z - 1, 0.9, 0.75);
+  pine(ISLAND.x + 0.5, ISLAND.z + 7.5, 0.85, 0.7);
+
+  // rocks
+  function rock(x, z, s, baseY = null) {
+    const geo = new THREE.IcosahedronGeometry(s, 1);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const f = 0.78 + rnd() * 0.45;
+      pos.setXYZ(i, pos.getX(i) * f, pos.getY(i) * f * 0.72, pos.getZ(i) * f);
+    }
+    geo.computeVertexNormals();
+    const m = shadowed(new THREE.Mesh(geo, rockMat));
+    m.position.set(x, (baseY ?? groundHeight(x, z)) + s * 0.22, z);
+    m.rotation.set(rnd() * 0.4, rnd() * 6.3, rnd() * 0.3);
+    scene.add(m);
+    if (s > 0.55) colliders.push({ x, z, r: s * 0.92 });
+    return m;
+  }
+  for (let i = 0; i < 42; i++) {
+    const side = rnd();
+    if (side < 0.45) rock(rr(-78, 78), rr(34.5, 44), rr(0.35, 1.5));
+    else if (side < 0.7) rock(ISLAND.x + rr(-11, 11), ISLAND.z + rr(-11, 11), rr(0.4, 1.3), 0.35);
+    else rock(rr(-70, 70), rr(-58, 28), rr(0.5, 1.7), -0.55);
+  }
+  rock(REEDS.x - 5, REEDS.z - 4, 1.9, -0.5); rock(REEDS.x + 6, REEDS.z + 3, 1.4, -0.55);
+  rock(-47, 3, 2.6, 0.4); rock(-44, 7, 1.7, 0.1);
+
+  // reeds + lily pads
+  const reedMat = std(null, 0x4d7d3c, 1);
+  const cattailMat = std(null, 0x6e4a26, 1);
+  function reedCluster(cx, cz, n, spread) {
+    const stem = new THREE.CylinderGeometry(0.022, 0.035, 1, 5);
+    const inst = new THREE.InstancedMesh(stem, reedMat, n);
+    const heads = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.055, 0.055, 0.34, 6), cattailMat, n);
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+    for (let i = 0; i < n; i++) {
+      const x = cx + rr(-spread, spread), z = cz + rr(-spread, spread), h = rr(1.3, 2.3);
+      e.set(rr(-0.09, 0.09), 0, rr(-0.09, 0.09)); q.setFromEuler(e);
+      m4.compose(new THREE.Vector3(x, h / 2 - 0.25, z), q, new THREE.Vector3(1, h, 1));
+      inst.setMatrixAt(i, m4);
+      m4.compose(new THREE.Vector3(x, h - 0.32, z), q, new THREE.Vector3(1, 1, 1));
+      heads.setMatrixAt(i, m4);
+    }
+    scene.add(inst); scene.add(heads);
+  }
+  reedCluster(REEDS.x, REEDS.z, 130, 6.5);
+  reedCluster(-18, 33.5, 80, 7); reedCluster(20, 33.8, 80, 7);
+  reedCluster(ISLAND.x - 11, ISLAND.z + 6, 60, 3.4);
+  reedCluster(-44, -2, 70, 4);
+  const lilyMat = std(null, 0x3f7d46, 0.75);
+  const flowerMat = std(null, 0xf2a7c3, 0.6);
+  for (let i = 0; i < 46; i++) {
+    const near = rnd() > 0.5 ? REEDS : { x: ISLAND.x - 13, z: ISLAND.z + 8 };
+    const pad = new THREE.Mesh(new THREE.CircleGeometry(rr(0.32, 0.62), 12, 0.5, 5.5), lilyMat);
+    pad.rotation.x = -Math.PI / 2;
+    pad.position.set(near.x + rr(-7, 7), 0.045, near.z + rr(-6, 6));
+    scene.add(pad);
+    if (rnd() > 0.72) {
+      const fl = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.24, 7), flowerMat);
+      fl.position.set(pad.position.x, 0.16, pad.position.z);
+      scene.add(fl);
+    }
+  }
+
+  // grass tufts + flowers on land
+  const tuft = new THREE.ConeGeometry(0.3, 0.75, 6);
+  const tufts = new THREE.InstancedMesh(tuft, std(tex.leaf, 0xbfe8a8, 1), 380);
+  {
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+    let placed = 0, guard = 0;
+    while (placed < 380 && guard++ < 6000) {
+      let x, z;
+      if (placed < 90) { const a = rnd() * 6.3, r = rnd() * 10.5; x = ISLAND.x + Math.cos(a) * r; z = ISLAND.z + Math.sin(a) * r; }
+      else { x = rr(-80, 80); z = rr(37, 96); }
+      const y = groundHeight(x, z);
+      if (y < 0.12) continue;
+      e.set(rr(-0.16, 0.16), rnd() * 6.3, rr(-0.16, 0.16)); q.setFromEuler(e);
+      const s = rr(0.7, 1.7);
+      m4.compose(new THREE.Vector3(x, y + 0.3 * s, z), q, new THREE.Vector3(s, s, s));
+      tufts.setMatrixAt(placed++, m4);
+    }
+    tufts.count = placed;
+  }
+  scene.add(tufts);
+
+  // mountains: layered ring, hazy blue-grey with snow
+  const mtnMat = std(tex.rock, 0x8d9db4, 1);
+  const snowMat = std(null, 0xf4f7fa, 0.85);
+  for (let i = 0; i < 26; i++) {
+    const a = (i / 26) * Math.PI * 2 + rr(-0.07, 0.07);
+    if (Math.sin(a) > 0.82) continue; // keep the south forest skyline lower
+    const dist = rr(168, 225), h = rr(34, 74), r = rr(30, 58);
+    const geo = new THREE.ConeGeometry(r, h, 9, 4);
+    const pos = geo.attributes.position;
+    for (let k = 0; k < pos.count; k++) {
+      const y = pos.getY(k);
+      const f = 1 + Math.sin(Math.atan2(pos.getZ(k), pos.getX(k)) * 3 + i) * 0.16;
+      pos.setX(k, pos.getX(k) * f); pos.setZ(k, pos.getZ(k) * f);
+      if (y > h * 0.18) pos.setY(k, y + rr(-1.4, 1.4));
+    }
+    geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, mtnMat);
+    m.position.set(Math.cos(a) * dist, h / 2 - 4, Math.sin(a) * dist - 14);
+    scene.add(m);
+    if (h > 52) {
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.34, h * 0.3, 9), snowMat);
+      cap.position.set(m.position.x, h * 0.85 - 4, m.position.z);
+      scene.add(cap);
+    }
+  }
+
+  // clouds, birds, fireflies, dragonflies
+  const cloudTex = ctx.cloudSprite();
+  const clouds = [];
+  for (let i = 0; i < 16; i++) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: cloudTex, transparent: true, depthWrite: false, opacity: rr(0.5, 0.92) }));
+    const a = rnd() * 6.3, d = rr(120, 240);
+    sp.position.set(Math.cos(a) * d, rr(42, 78), Math.sin(a) * d - 20);
+    sp.scale.set(rr(52, 110), rr(15, 30), 1);
+    scene.add(sp); clouds.push(sp);
+  }
+  const birds = [];
+  const birdMat = new THREE.MeshBasicMaterial({ color: 0x24313e, side: THREE.DoubleSide });
+  for (let i = 0; i < 9; i++) {
+    const b = new THREE.Group();
+    for (const s of [-1, 1]) {
+      const wing = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 0.3), birdMat);
+      wing.position.x = s * 0.58;
+      wing.rotation.x = -Math.PI / 2;
+      const pivot = new THREE.Group();
+      pivot.add(wing); b.add(pivot);
+      b.userData[s < 0 ? 'wl' : 'wr'] = pivot;
+    }
+    b.userData.phase = rnd() * 9;
+    b.userData.radius = rr(38, 86);
+    b.userData.height = rr(17, 30);
+    b.userData.speed = rr(0.02, 0.045) * (rnd() > 0.5 ? 1 : -1);
+    scene.add(b); birds.push(b);
+  }
+  const flyGeo = new THREE.BufferGeometry();
+  {
+    const pts = [];
+    for (let i = 0; i < 130; i++) {
+      const near = rnd() > 0.55 ? { x: rr(-46, 46), z: rr(36, 62) } : { x: ISLAND.x + rr(-11, 11), z: ISLAND.z + rr(-11, 11) };
+      pts.push(near.x, rr(0.7, 3.4), near.z);
+    }
+    flyGeo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  }
+  const fireflies = new THREE.Points(flyGeo, new THREE.PointsMaterial({
+    color: 0xffe9a3, size: 0.32, transparent: true, opacity: 0.85,
+    map: ctx.glowSprite(), depthWrite: false, blending: THREE.AdditiveBlending }));
+  scene.add(fireflies);
+
+  // fishing spot rings + quest beam
+  const spotRings = SPOTS.map((spot) => {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(1.5, 1.86, 40),
+      new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.75,
+        side: THREE.DoubleSide, depthWrite: false }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(spot.x, 0.09, spot.z);
+    ring.renderOrder = 3;
+    scene.add(ring);
+    return ring;
+  });
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.8, 17, 20, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xffd98a, transparent: true, opacity: 0.13,
+      side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+  beam.renderOrder = 4;
+  scene.add(beam);
+  const beamGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: ctx.glowSprite(), transparent: true, depthWrite: false, opacity: 0.9 }));
+  beamGlow.scale.setScalar(5.2);
+  scene.add(beamGlow);
+
+  scene.add(dock);
+
+  function update(t, dt) {
+    ctx.waterUniforms.uTime.value = t;
+    for (const c of clouds) { c.position.x += dt * 0.55; if (c.position.x > 260) c.position.x = -260; }
+    for (const b of birds) {
+      const a = t * b.userData.speed + b.userData.phase;
+      b.position.set(Math.cos(a) * b.userData.radius,
+        b.userData.height + Math.sin(t * 0.7 + b.userData.phase) * 1.6,
+        Math.sin(a) * b.userData.radius - 12);
+      b.rotation.y = -a + (b.userData.speed > 0 ? 0 : Math.PI);
+      const flap = Math.sin(t * 7 + b.userData.phase * 4) * 0.65;
+      b.userData.wl.rotation.z = flap;
+      b.userData.wr.rotation.z = -flap;
+    }
+    fireflies.material.opacity = 0.55 + Math.sin(t * 1.8) * 0.3;
+    fireflies.position.y = Math.sin(t * 0.6) * 0.22;
+    for (const l of lanternLights) {
+      l.light.intensity = 1.65 + Math.sin(t * 9 + l.phase) * 0.22 + Math.sin(t * 23 + l.phase) * 0.1;
+      l.glow.material.opacity = 0.78 + Math.sin(t * 7 + l.phase) * 0.1;
+    }
+    spotRings.forEach((ring, i) => {
+      const s = 1 + Math.sin(t * 2.4 + i * 1.7) * 0.13;
+      ring.scale.setScalar(s);
+      ring.material.opacity = 0.55 + Math.sin(t * 2.4 + i * 1.7) * 0.25;
+    });
+    beam.material.opacity = 0.1 + Math.sin(t * 2.1) * 0.04;
+    beamGlow.position.copy(beam.position); beamGlow.position.y = 2.2;
+  }
+
+  return { update, beam, beamGlow, lantern };
+}
