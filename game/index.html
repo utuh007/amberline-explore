@@ -109,6 +109,22 @@
   #catchName { font-size: 30px; font-weight: 800; color: #fff; }
   #catchRarity { letter-spacing: .24em; font-size: 12px; font-weight: 800; margin: 4px 0 10px; }
   #catchStats { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 10px; }
+  .shopItem { display: flex; gap: 14px; align-items: center; text-align: left;
+    background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.14);
+    border-radius: 16px; padding: 13px 16px; margin-top: 10px; }
+  .shopItem .ico { font-size: 30px; }
+  .shopItem .grow { flex: 1; }
+  .shopItem b { font-size: 16px; }
+  .shopItem small { display: block; color: #b9d2e0; margin-top: 2px; line-height: 1.4; }
+  .shopItem .pips { color: #ffd166; letter-spacing: 3px; font-size: 13px; }
+  .shopItem button { background: linear-gradient(180deg, #ffb84d, #f08c1e); color: #40260a;
+    border: none; font-weight: 800; min-width: 104px; }
+  .shopItem button:disabled { filter: grayscale(.7) brightness(.7); cursor: default; }
+  #dialogText { font-size: 17px; line-height: 1.6; }
+  #dialogName { color: #ffd98a; font-weight: 800; letter-spacing: .08em; }
+  #npcQuest { margin-top: 9px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.16);
+    font-size: 12.5px; color: #c9f2d6; line-height: 1.45; }
+  #npcQuest b { color: #8fe3a8; }
   #loading { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column;
     gap: 12px; align-items: center; justify-content: center; background: #10222e; }
   #loading b { color: #ffd98a; font-size: 26px; letter-spacing: .08em; }
@@ -139,6 +155,7 @@
     <div id="questTitle">First Cast</div>
     <div id="questText">Walk to the end of the dock.</div>
     <div id="questSteps"></div>
+    <div id="npcQuest"><b>🧑 Keeper Mara:</b> Talk to her at the cabin (E) · Shop (B)</div>
   </div>
 
   <div id="minimapWrap"><canvas id="minimap" width="296" height="296"></canvas></div>
@@ -155,10 +172,11 @@
   <div id="bottombar">
     <div class="pill" id="controlsHint">
       <b>WASD</b> walk / steer &nbsp;<b>Shift</b> run &nbsp;<b>Mouse drag</b> camera &nbsp;<b>Wheel</b> zoom<br>
-      <b>E</b> boat &nbsp;<b>F</b> fish &nbsp;<b>WASD</b> aim cast &nbsp;<b>Space</b> cast / strike / reel &nbsp;<b>T</b> time &nbsp;<b>C</b> weather &nbsp;<b>J</b> journal
+      <b>E</b> boat / talk &nbsp;<b>B</b> shop &nbsp;<b>F</b> fish &nbsp;<b>WASD</b> aim cast &nbsp;<b>Space</b> cast / strike / reel &nbsp;<b>T</b> time &nbsp;<b>C</b> weather &nbsp;<b>J</b> journal
     </div>
     <button id="actionBtn">🎣 Walk to the dock end</button>
     <div class="btns">
+      <button id="shopBtn">🛒 Shop</button>
       <button id="journalBtn">📖 Journal</button>
       <button id="helpBtn">? Help</button>
       <button id="soundBtn">🔊</button>
@@ -180,8 +198,11 @@
       <b>F</b><span>Start fishing at a spot (dock, shore, island, boat), then WASD aims your cast before you throw</span>
       <b>Space</b><span>Hold to charge a cast, tap to strike, hold to reel</span>
       <b>T / C</b><span>Change time of day (morning, midday, dusk, night) and weather (sunny, cloudy, rain, windy)</span>
+      <b>E / B at cabin</b><span>Talk to Keeper Mara for quests, open her shop to upgrade rod, bait, boat and reel with coins</span>
     </div>
-    <p>Follow the golden light marker. Your first quest: reach the end of the dock.</p>
+    <p>Follow the golden light marker. Your first quest: reach the end of the dock.
+       Later, row north-east through the river gate to Willow River and its waterfall.
+       Progress saves automatically on this device.</p>
     <button class="big" id="startBtn">▶ Start exploring</button>
   </div>
 </div>
@@ -204,7 +225,11 @@
       <b>Fish</b><span>At a glowing spot press F, aim with WASD (the golden ring shows where the cast lands), hold Space to charge, release to cast. When BITE flashes, tap Space fast. Then hold Space to reel — but release when the fish surges or the line will snap.</span>
       <b>Quest</b><span>Five steps take you from the dock to the island and back. Each catch earns coins and XP.</span>
       <b>Time &amp; weather</b><span>The lake runs morning to night with sunny, cloudy, rainy and windy weather. Press T to jump the clock, C to change weather. Night and rain bring different fish.</span>
+      <b>Shop &amp; Mara</b><span>At the cabin, E talks to Keeper Mara (quest chain) and B opens her shop: rod, bait, boat and reel upgrades cost coins from catches.</span>
+      <b>Willow River</b><span>Row north-east through the river gate to map 2: winding channel, cliff banks you can land on, and a waterfall pool with its own species.</span>
+      <b>Save</b><span>Coins, journal, quests, upgrades, position, time and weather save automatically.</span>
     </div>
+    <button id="resetSaveBtn" style="width:100%;margin-top:6px">🗑️ Reset saved progress</button>
     <button class="big" data-close="helpPanel">Back to the lake</button>
   </div>
 </div>
@@ -218,6 +243,24 @@
     <p id="catchNote"></p>
     <div id="catchStats"></div>
     <button class="big" id="catchOk">Keep exploring</button>
+  </div>
+</div>
+
+<div class="panel" id="shopPanel">
+  <div class="card">
+    <h2>🛒 Mara’s Tackle Shop</h2>
+    <p id="shopCoins">Coins: 0</p>
+    <div id="shopItems"></div>
+    <button class="big" data-close="shopPanel">Back to the lake</button>
+  </div>
+</div>
+
+<div class="panel" id="dialogPanel">
+  <div class="card">
+    <div id="dialogName">🧑 KEEPER MARA</div>
+    <p id="dialogText"></p>
+    <p id="dialogQuest" style="color:#8fe3a8;font-weight:700"></p>
+    <button class="big" data-close="dialogPanel">Thanks, Mara</button>
   </div>
 </div>
 
