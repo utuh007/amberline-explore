@@ -82,15 +82,60 @@ export function sandTexture() {
 
 export function rockTexture() {
   return makeCanvas(512, (ctx, s) => {
-    ctx.fillStyle = '#6d7278'; ctx.fillRect(0, 0, s, s);
-    speckle(ctx, s, 900, ['#585d63', '#7e858d', '#4c5157', '#959da6', '#6a7a68'], 3, 17, 0.5);
-    ctx.lineWidth = 1.4;
-    for (let i = 0; i < 34; i++) { // cracks
+    // layered stone: broad mineral bands, fractured facets, moss in the
+    // crevices, pale lichen and wet darkening toward the base
+    const base = ctx.createLinearGradient(0, 0, 0, s);
+    base.addColorStop(0, '#7c828a'); base.addColorStop(0.55, '#666c73');
+    base.addColorStop(1, '#4e545b');
+    ctx.fillStyle = base; ctx.fillRect(0, 0, s, s);
+    for (let band = 0; band < 26; band++) { // sedimentary strata
+      const y = rnd() * s, h = 5 + rnd() * 22;
+      ctx.fillStyle = ['#596068', '#848b94', '#70767e', '#5d665f'][(rnd() * 4) | 0];
+      ctx.globalAlpha = 0.2 + rnd() * 0.3;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      for (let x = 0; x <= s; x += 32) ctx.lineTo(x, y + Math.sin(x * 0.02 + band) * 5);
+      ctx.lineTo(s, y + h); ctx.lineTo(0, y + h); ctx.closePath(); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    // fractured facet patches with a lit top edge and shadowed bottom edge
+    for (let i = 0; i < 210; i++) {
+      const x = rnd() * s, y = rnd() * s, r = 12 + rnd() * 42;
+      const pts = [];
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * 6.3 + rnd() * 0.5;
+        pts.push([x + Math.cos(a) * r * (0.6 + rnd() * 0.6),
+          y + Math.sin(a) * r * (0.45 + rnd() * 0.5)]);
+      }
+      ctx.fillStyle = ['#757c85', '#5f666f', '#8a919a', '#686f78'][(rnd() * 4) | 0];
+      ctx.globalAlpha = 0.34 + rnd() * 0.3;
+      ctx.beginPath();
+      pts.forEach(([px, py], k) => k ? ctx.lineTo(px, py) : ctx.moveTo(px, py));
+      ctx.closePath(); ctx.fill();
+      ctx.globalAlpha = 0.5; ctx.strokeStyle = '#3d4249'; ctx.lineWidth = 1.6; ctx.stroke();
+      ctx.globalAlpha = 0.4; ctx.strokeStyle = '#aeb6bf';
+      ctx.beginPath(); ctx.moveTo(pts[4][0], pts[4][1]); ctx.lineTo(pts[5][0], pts[5][1]);
+      ctx.lineTo(pts[0][0], pts[0][1]); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    speckle(ctx, s, 1500, ['#4c5157', '#959da6', '#7e858d'], 0.7, 3.2, 0.5);
+    // moss settling into cracks and the lower, damper stone
+    for (let i = 0; i < 260; i++) {
+      const x = rnd() * s, y = s * 0.35 + rnd() * s * 0.65, r = 3 + rnd() * 13;
+      ctx.fillStyle = ['#4d6b3a', '#5f7f45', '#3c5a2e'][(rnd() * 3) | 0];
+      ctx.globalAlpha = 0.18 + rnd() * 0.4;
+      ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.5, rnd() * 3, 0, 6.3); ctx.fill();
+    }
+    speckle(ctx, s, 240, ['#b9c0ae', '#98a48c'], 1, 4.5, 0.4); // lichen
+    ctx.lineWidth = 1.6;
+    for (let i = 0; i < 52; i++) { // branching cracks
       let x = rnd() * s, y = rnd() * s;
-      ctx.strokeStyle = '#3f444a'; ctx.globalAlpha = 0.55;
+      ctx.strokeStyle = '#343a41'; ctx.globalAlpha = 0.6;
       ctx.beginPath(); ctx.moveTo(x, y);
-      for (let k = 0; k < 5; k++) { x += (rnd() - 0.5) * 46; y += (rnd() - 0.5) * 46; ctx.lineTo(x, y); }
+      for (let k = 0; k < 6; k++) { x += (rnd() - 0.5) * 52; y += rnd() * 34; ctx.lineTo(x, y); }
       ctx.stroke();
+      ctx.strokeStyle = '#9aa2ab'; ctx.globalAlpha = 0.28;
+      ctx.beginPath(); ctx.moveTo(x + 2, y); ctx.lineTo(x + 2, y - 26); ctx.stroke();
     }
     ctx.globalAlpha = 1;
   });
