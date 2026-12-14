@@ -155,7 +155,7 @@
   <div id="bottombar">
     <div class="pill" id="controlsHint">
       <b>WASD</b> walk / steer &nbsp;<b>Shift</b> run &nbsp;<b>Mouse drag</b> camera &nbsp;<b>Wheel</b> zoom<br>
-      <b>E</b> boat &nbsp;<b>F</b> fish &nbsp;<b>Space</b> cast / strike / reel &nbsp;<b>J</b> journal &nbsp;<b>H</b> help
+      <b>E</b> boat &nbsp;<b>F</b> fish &nbsp;<b>WASD</b> aim cast &nbsp;<b>Space</b> cast / strike / reel &nbsp;<b>T</b> time &nbsp;<b>C</b> weather &nbsp;<b>J</b> journal
     </div>
     <button id="actionBtn">🎣 Walk to the dock end</button>
     <div class="btns">
@@ -177,8 +177,9 @@
       <b>Shift</b><span>Run</span>
       <b>Mouse drag</b><span>Orbit the camera · wheel zooms</span>
       <b>E</b><span>Board or leave the boat</span>
-      <b>F</b><span>Start fishing at a spot (dock, shore, island, boat)</span>
+      <b>F</b><span>Start fishing at a spot (dock, shore, island, boat), then WASD aims your cast before you throw</span>
       <b>Space</b><span>Hold to charge a cast, tap to strike, hold to reel</span>
+      <b>T / C</b><span>Change time of day (morning, midday, dusk, night) and weather (sunny, cloudy, rain, windy)</span>
     </div>
     <p>Follow the golden light marker. Your first quest: reach the end of the dock.</p>
     <button class="big" id="startBtn">▶ Start exploring</button>
@@ -200,8 +201,9 @@
     <div class="keys">
       <b>Explore</b><span>Walk with WASD. The golden beam marks your quest goal; the minimap shows you, the boat, and fishing spots.</span>
       <b>Boat</b><span>Stand beside the boat and press E. Steer with WASD, slow down near the island or dock, press E again to step ashore.</span>
-      <b>Fish</b><span>At a glowing spot press F. Hold Space to charge, release to cast. When BITE flashes, tap Space fast. Then hold Space to reel — but release when the fish surges or the line will snap.</span>
+      <b>Fish</b><span>At a glowing spot press F, aim with WASD (the golden ring shows where the cast lands), hold Space to charge, release to cast. When BITE flashes, tap Space fast. Then hold Space to reel — but release when the fish surges or the line will snap.</span>
       <b>Quest</b><span>Five steps take you from the dock to the island and back. Each catch earns coins and XP.</span>
+      <b>Time &amp; weather</b><span>The lake runs morning to night with sunny, cloudy, rainy and windy weather. Press T to jump the clock, C to change weather. Night and rain bring different fish.</span>
     </div>
     <button class="big" data-close="helpPanel">Back to the lake</button>
   </div>
