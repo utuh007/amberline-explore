@@ -3,8 +3,9 @@
 // every mode has an exit (E ashore, F/Esc stop fishing, respawn if somehow in deep water).
 
 import { buildWorld, populateWorld, groundHeight, isWalkable, isBoatWater,
-  placeName, SPAWN, DOCK, ISLAND, REEDS, SPOTS } from './world.js';
+  placeName, SPAWN, DOCK, ISLAND, ISLETS, ALL_ISLANDS, REEDS, SPOTS } from './world.js';
 import { buildAngler, buildBoat, buildFish, buildBobber } from './angler.js';
+import { drawFishPortrait } from './fishArt.js';
 import { LakeAudio } from './audio.js';
 
 const SPECIES = [
@@ -98,7 +99,7 @@ const state = {
   paused: false,
   player: new THREE.Vector3(SPAWN.x, groundHeight(SPAWN.x, SPAWN.z), SPAWN.z),
   heading: Math.PI, walkPhase: 0, speedNow: 0, stepAcc: 0,
-  boatPos: new THREE.Vector3(5.6, 0, 24), boatHeading: 0, boatSpeed: 0,
+  boatPos: new THREE.Vector3(5.6, 0, 24), boatHeading: 0, boatSpeed: 0, rowPhase: 0,
   camYaw: 0, camPitch: 0.42, camDist: 11.5,
   coins: 0, xp: 0, level: 1, catches: 0,
   journal: {}, best: {},
@@ -233,24 +234,42 @@ function updateBoat(dt, t) {
   boat.group.position.set(state.boatPos.x, bob, state.boatPos.z);
   boat.group.rotation.set(Math.sin(t * 1.3) * 0.018 - state.boatSpeed * 0.006,
     state.boatHeading, Math.sin(t * 1.7) * 0.022 - turn * Math.abs(state.boatSpeed) * 0.008);
-  const rowing = Math.abs(state.boatSpeed) > 0.7;
-  boat.oars.forEach((oar, i) => {
-    oar.rotation.x = rowing ? Math.sin(t * 2.6 + (i ? 0.15 : 0)) * 0.34 : 0;
-    oar.rotation.z = (i ? 1 : -1) * (0.16 + (rowing ? Math.cos(t * 2.6) * 0.1 : 0));
+  const rowing = Math.abs(state.boatSpeed) > 0.55;
+  // One stroke phase drives oars, arms, torso and splashes together.
+  // phase 0 = catch (blades dip in), 0..pi pull, pi finish, pi..2pi recovery.
+  if (rowing) {
+    const prevPhase = state.rowPhase % (Math.PI * 2);
+    state.rowPhase += dt * (2.1 + Math.abs(state.boatSpeed) * 0.34)
+      * Math.sign(state.boatSpeed || 1);
+    if (prevPhase > Math.PI * 1.7 && state.rowPhase % (Math.PI * 2) < Math.PI * 0.3) {
+      audio.rowStroke();
+      for (const oar of boat.oars) {
+        const tip = new THREE.Vector3();
+        oar.userData.bladeTip.getWorldPosition(tip);
+        spawnParticles(tip.x, 0.14, tip.z, 7, 0.9, 1.1);
+      }
+    }
+  }
+  const sweep = rowing ? Math.cos(state.rowPhase) * 0.42 : 0;
+  const dip = rowing ? 0.3 + Math.sin(state.rowPhase) * 0.18 : 0.2;
+  boat.oars.forEach((oar) => {
+    const s = oar.userData.side;
+    oar.rotation.y = s * sweep;       // both blades sweep bow->stern through the pull
+    oar.rotation.z = -s * dip;        // blade down in the water, handle up to hands
+    oar.rotation.x = 0;
   });
-  if (rowing && rng() > 0.55) {
+  if (rowing && rng() > 0.6) {
     const back = state.boatPos.clone().addScaledVector(f, -2.3);
     spawnParticles(back.x + (rng() - 0.5) * 1.5, 0.12, back.z + (rng() - 0.5) * 1.5,
       2, 0.8, 0.7);
-    if (rng() > 0.93) audio.rowStroke();
   }
   // seated angler follows the boat
   const seat = state.boatPos.clone().addScaledVector(f, 0.35);
-  state.player.set(seat.x, 0.62 + bob, seat.z);
+  state.player.set(seat.x, 0.24 + bob, seat.z);
   state.heading = state.boatHeading + Math.PI;
   angler.group.position.copy(state.player);
   angler.group.rotation.y = state.heading;
-  angler.setSit(t, rowing);
+  angler.setSit(t, rowing, state.rowPhase);
   if (state.quest === 2 && Math.hypot(state.boatPos.x - ISLAND.x, state.boatPos.z - ISLAND.z) < 20) setQuest(3);
 }
 
@@ -307,7 +326,9 @@ function canFishHere() {
   if (dist < 7.5) return true;
   if (Math.abs(state.player.x) <= DOCK.halfWidth && state.player.z < DOCK.zNear) return true;
   if (state.player.z < 39.5 && state.player.z >= 35.4) return true; // south shore
-  if (Math.hypot(state.player.x - ISLAND.x, state.player.z - ISLAND.z) < ISLAND.r) return true;
+  for (const isl of ALL_ISLANDS) {
+    if (Math.hypot(state.player.x - isl.x, state.player.z - isl.z) < isl.r) return true;
+  }
   return false;
 }
 function currentSpotId() {
@@ -318,14 +339,32 @@ function currentSpotId() {
 function nearBoat() {
   return Math.hypot(state.player.x - state.boatPos.x, state.player.z - state.boatPos.z) < 4.4;
 }
+// Step ashore exactly where the boat stopped: the nearest dry edge point to
+// the hull — dock deck beside the boat, island rim on the boat's side, or the
+// south beach at the boat's x. Never a random spot across the island.
 function disembarkTarget() {
   const b = state.boatPos;
-  const candidates = [
-    { x: 0, z: 26, ok: Math.hypot(b.x - 3, b.z - 24) < 11 },
-    { x: ISLAND.x - 8.5, z: ISLAND.z + 5.5, ok: Math.hypot(b.x - ISLAND.x, b.z - ISLAND.z) < 21 },
-    { x: THREE.MathUtils.clamp(b.x, -60, 60), z: 37.5, ok: b.z > 24 },
-  ];
-  return candidates.find((c) => c.ok && isWalkable(c.x, c.z)) || null;
+  const candidates = [];
+  // dock deck, at the boat's own z
+  if (Math.abs(b.x) < 9 && b.z > DOCK.zFar - 3 && b.z < DOCK.zNear + 3) {
+    candidates.push({ x: 0, z: THREE.MathUtils.clamp(b.z, DOCK.zFar + 0.6, DOCK.zNear) });
+  }
+  // every island: rim point on the side facing the boat
+  for (const isl of ALL_ISLANDS) {
+    const dx = b.x - isl.x, dz = b.z - isl.z, d = Math.hypot(dx, dz);
+    if (d < isl.r + 9 && d > 0.01) {
+      candidates.push({
+        x: isl.x + (dx / d) * isl.r * 0.88,
+        z: isl.z + (dz / d) * isl.r * 0.88,
+      });
+    }
+  }
+  // south beach at the boat's x
+  if (b.z > 22) candidates.push({ x: THREE.MathUtils.clamp(b.x, -88, 88), z: 37.2 });
+  const dry = candidates
+    .filter((c) => isWalkable(c.x, c.z) && groundHeight(c.x, c.z) > 0.05)
+    .sort((a, c) => Math.hypot(a.x - b.x, a.z - b.z) - Math.hypot(c.x - b.x, c.z - b.z));
+  return dry[0] || null;
 }
 
 function boardBoat() {
@@ -341,7 +380,8 @@ function leaveBoat() {
   state.mode = 'explore';
   state.boatSpeed = 0;
   state.player.set(target.x, groundHeight(target.x, target.z), target.z);
-  state.heading = Math.PI;
+  // face inland, the way we just stepped
+  state.heading = Math.atan2(target.x - state.boatPos.x, target.z - state.boatPos.z);
   audio.board();
   refreshPrompt();
 }
@@ -355,21 +395,65 @@ function pickSpecies(spotId) {
   return pool[0];
 }
 
+// Choose the cast direction the moment F is pressed: the open-water
+// direction closest to where the player/camera is already looking, so the
+// body turns to face the cast — never backwards or sideways into land.
+// From the boat it is the nearer side of the hull.
+function chooseCastFace(fromBoat) {
+  const look = new THREE.Vector3(-Math.sin(state.camYaw), 0, -Math.cos(state.camYaw));
+  const body = new THREE.Vector3(Math.sin(state.heading), 0, Math.cos(state.heading));
+  const prefer = look.multiplyScalar(0.65).add(body.multiplyScalar(0.35)).normalize();
+  let candidates = [];
+  if (fromBoat) {
+    const f = boatForward();
+    candidates = [new THREE.Vector3(-f.z, 0, f.x), new THREE.Vector3(f.z, 0, -f.x)];
+  } else {
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      candidates.push(new THREE.Vector3(Math.sin(a), 0, Math.cos(a)));
+    }
+  }
+  let best = null, bestScore = -1e9;
+  for (const dir of candidates) {
+    // Judge the water where the cast lands (6-18m out), not the first steps
+    // over the dock or beach the angler is standing on.
+    let waterHits = 0, landBlock = 0;
+    for (let d = 6; d <= 18; d += 2) {
+      const x = state.player.x + dir.x * d, z = state.player.z + dir.z * d;
+      const onDock = Math.abs(x) <= DOCK.halfWidth && z >= DOCK.zFar && z <= DOCK.zNear + 1;
+      if (!onDock && groundHeight(x, z) < -0.25) waterHits++;
+      else if (!onDock && groundHeight(x, z) > 0.18) landBlock++;
+    }
+    if (waterHits < 3) continue;
+    let score = dir.dot(prefer) * 7 + waterHits * 2.2 - landBlock * 3;
+    if (!fromBoat) {
+      // near a marked spot, face the spot's water first
+      const { spot, dist } = nearestSpot();
+      if (dist > 1.2 && dist < 11) {
+        const toSpot = new THREE.Vector3(spot.x - state.player.x, 0,
+          spot.z - state.player.z).normalize();
+        score += dir.dot(toSpot) * 11;
+      }
+    }
+    if (score > bestScore) { bestScore = score; best = dir; }
+  }
+  return best || prefer;
+}
+
 function startFishing() {
   if (!canFishHere()) return;
   const fromBoat = state.mode === 'boat';
-  // face open water: away from the nearest land mass
-  let face;
-  if (fromBoat) face = boatForward();
-  else if (Math.hypot(state.player.x - ISLAND.x, state.player.z - ISLAND.z) < ISLAND.r + 2) {
-    face = new THREE.Vector3(state.player.x - ISLAND.x, 0, state.player.z - ISLAND.z).normalize();
-  } else face = new THREE.Vector3(Math.sin(state.heading), 0, Math.cos(state.heading));
-  if (Math.abs(state.player.x) <= DOCK.halfWidth && state.player.z < DOCK.zNear) face = new THREE.Vector3(0, 0, -1);
-  state.heading = Math.atan2(face.x, face.z);
+  const face = chooseCastFace(fromBoat);
+  const turnFrom = state.heading;
+  const turnTo = Math.atan2(face.x, face.z);
+  if (fromBoat) {
+    // stand amidships, facing the side we will cast over
+    state.player.set(state.boatPos.x, 0.78, state.boatPos.z);
+  }
   state.mode = 'fishing';
   state.fish = {
     phase: 'aim', t: 0, power: 0, chargeDir: 1, fromBoat,
-    spotId: currentSpotId(), face,
+    spotId: currentSpotId(), face, turnFrom, turnTo, turnT: 0,
     bobberPos: new THREE.Vector3(), bobberFrom: new THREE.Vector3(), bobberTo: new THREE.Vector3(),
     biteAt: 0, nibbled: false, species: null, weight: 0,
     progress: 0, tension: 0, surgeCycle: 0, surgeState: 'calm', fishPos: new THREE.Vector3(),
@@ -456,6 +540,7 @@ function finishCatch() {
   scene.add(trophyFish);
   spawnParticles(trophyFish.position.x, 0.3, trophyFish.position.z, 42, 2.3, 3.4);
   audio.caught(); audio.splash(true);
+  drawFishPortrait($('catchFish'), s);
   $('catchName').textContent = s.name;
   $('catchRarity').textContent = s.rarity;
   $('catchRarity').style.color = RARITY_COLOR[s.rarity];
@@ -502,6 +587,10 @@ function updateFishing(dt, t) {
     return;
   }
   f.t += dt;
+  // body turns smoothly to face the cast direction chosen at F-press
+  f.turnT = Math.min(1, f.turnT + dt * 7.5);
+  const ease = f.turnT * f.turnT * (3 - 2 * f.turnT);
+  state.heading = angleLerp(f.turnFrom, f.turnTo, ease);
   const space = keys.Space;
   if (f.phase === 'aim') {
     angler.setFishing('aim', 0);
@@ -653,16 +742,18 @@ function refreshPrompt() {
 
 function drawMinimap() {
   const cv = $('minimap'), ctx = cv.getContext('2d');
-  const S = cv.width, map = (x, z) => [S / 2 + x * 1.32, S / 2 + (z + 4) * 1.32];
+  const S = cv.width, SC = 1.02, map = (x, z) => [S / 2 + x * SC, S / 2 + (z + 16) * SC];
   ctx.clearRect(0, 0, S, S);
   ctx.fillStyle = '#2a5d74'; ctx.fillRect(0, 0, S, S);
   ctx.fillStyle = '#4a7a38';
   ctx.fillRect(0, map(0, 35)[1], S, S); // south shore
   ctx.fillStyle = '#cdb287';
-  ctx.fillRect(0, map(0, 33)[1], S, 7);
-  const [ix, iy] = map(ISLAND.x, ISLAND.z);
-  ctx.fillStyle = '#cdb287'; ctx.beginPath(); ctx.arc(ix, iy, ISLAND.r * 1.32, 0, 6.3); ctx.fill();
-  ctx.fillStyle = '#4a7a38'; ctx.beginPath(); ctx.arc(ix, iy, (ISLAND.r - 1.6) * 1.32, 0, 6.3); ctx.fill();
+  ctx.fillRect(0, map(0, 33)[1], S, 6);
+  for (const isl of ALL_ISLANDS) {
+    const [ix, iy] = map(isl.x, isl.z);
+    ctx.fillStyle = '#cdb287'; ctx.beginPath(); ctx.arc(ix, iy, isl.r * SC, 0, 6.3); ctx.fill();
+    ctx.fillStyle = '#4a7a38'; ctx.beginPath(); ctx.arc(ix, iy, (isl.r - 1.6) * SC, 0, 6.3); ctx.fill();
+  }
   ctx.fillStyle = '#3f7d46';
   const [rx, ry] = map(REEDS.x, REEDS.z);
   ctx.beginPath(); ctx.arc(rx, ry, 12, 0, 6.3); ctx.fill();
@@ -701,12 +792,16 @@ function refreshJournal() {
   $('journalGrid').innerHTML = SPECIES.map((s) => {
     const n = state.journal[s.id] || 0;
     return `<div class="fishCell ${n ? '' : 'locked'}">
-      <div class="dot" style="background:${s.color}"></div>
+      <canvas width="360" height="180" data-fish="${s.id}"></canvas>
       <b>${n ? s.name : '???'}</b>
       <small style="color:${RARITY_COLOR[s.rarity]}">${s.rarity}</small>
       <small>${n ? `×${n} · best ${state.best[s.id].toFixed(2)} kg` : 'Not caught yet'}</small>
     </div>`;
   }).join('');
+  document.querySelectorAll('#journalGrid canvas[data-fish]').forEach((cv) => {
+    const s = SPECIES.find((sp) => sp.id === cv.dataset.fish);
+    drawFishPortrait(cv, s, !(state.journal[s.id] > 0));
+  });
 }
 
 // ---- input ---------------------------------------------------------------------
@@ -822,39 +917,66 @@ function stageShot(name) {
   $('titlePanel').classList.remove('open');
   state.mode = 'explore';
   if (name === 'explore') {
-    state.player.set(0, DOCK.deckY, 27); state.heading = Math.PI;
-    state.camYaw = 0.5; state.camPitch = 0.4; state.camDist = 12.5;
+    // wide lake view: dock foreground, islets and island across the water
+    state.player.set(0, DOCK.deckY, 24); state.heading = Math.PI;
+    state.camYaw = 0.42; state.camPitch = 0.34; state.camDist = 17;
     state.quest = 0;
   } else if (name === 'boat') {
     state.mode = 'boat';
-    state.boatPos.set(13, 0, -15); state.boatHeading = -0.55; state.boatSpeed = 3.4;
-    state.player.set(13.2, 0.62, -14.7); state.heading = state.boatHeading + Math.PI;
+    state.boatPos.set(16, 0, -18); state.boatHeading = -0.55; state.boatSpeed = 3.6;
+    state.rowPhase = 1.35; // mid-pull: blades in the water, arms drawing in
+    state.player.set(16.2, 0.24, -17.7); state.heading = state.boatHeading + Math.PI;
     state.quest = 2; state.coins = 64; state.level = 2;
-    state.camYaw = state.boatHeading + 0.38; state.camPitch = 0.4; state.camDist = 14.5;
+    boat.group.position.set(state.boatPos.x, 0, state.boatPos.z);
+    boat.group.rotation.y = state.boatHeading;
+    state.camYaw = state.boatHeading + 1.15; state.camPitch = 0.34; state.camDist = 11.5;
   } else if (name === 'reel') {
-    state.player.set(0, DOCK.deckY, 19.4); state.heading = Math.PI;
-    state.quest = 1; state.coins = 38;
+    // catch card with the species portrait, trophy fish beside the angler
+    state.player.set(0, DOCK.deckY, 20.5); state.heading = Math.PI;
+    state.quest = 2; state.coins = 148; state.level = 2; state.catches = 3;
+    state.journal = { perch: 2, tuna: 1 };
+    state.best = { perch: 0.9, tuna: 5.8 };
+    const s = SPECIES[5];
+    drawFishPortrait($('catchFish'), s);
+    $('catchName').textContent = s.name;
+    $('catchRarity').textContent = s.rarity;
+    $('catchRarity').style.color = RARITY_COLOR[s.rarity];
+    $('catchNote').textContent = s.note;
+    $('catchStats').innerHTML =
+      '<span class="pill">⚖️ 5.80 kg</span><span class="pill">🪙 +92</span>' +
+      '<span class="pill">⭐ +50 XP</span><span class="pill">📖 2/10 species</span>';
+    $('catchCard').classList.add('open');
+    trophyFish = buildFish(s, 1.05);
+    trophyFish.position.set(1.7, 1.3, 18.2);
+    trophyFish.rotation.y = Math.PI + 0.7;
+    scene.add(trophyFish);
+    state.camYaw = 0.5; state.camPitch = 0.34; state.camDist = 11;
+  } else if (name === 'island') {
+    // fishing from the boat beside a small islet, body facing the cast side
+    state.mode = 'boat';
+    state.boatPos.set(ISLETS[1].x - 13, 0, ISLETS[1].z + 6);
+    state.boatHeading = -0.9; state.boatSpeed = 0;
+    state.player.set(state.boatPos.x, 0.24, state.boatPos.z);
+    state.heading = state.boatHeading + Math.PI;
+    state.camYaw = state.boatHeading + 2.2; state.camPitch = 0.36; state.camDist = 12;
+    boat.group.position.set(state.boatPos.x, 0, state.boatPos.z);
+    boat.group.rotation.y = state.boatHeading;
+    state.quest = 3; state.coins = 212; state.level = 3; state.catches = 4;
+    state.journal = { perch: 2, trout: 1, carp: 1 };
+    state.best = { perch: 0.9, trout: 1.8, carp: 3.4 };
     startFishing();
     const f = state.fish;
-    f.phase = 'reel'; f.frozen = true; f.species = SPECIES[5]; f.weight = 5.8;
-    f.progress = 46; f.tension = 58; f.surgeState = 'warn'; f.surgeCycle = 2.1;
-    f.bobberPos.set(1.5, 0.05, 8.5); f.fishPos.set(1.2, 1.15, 10.5);
+    f.phase = 'reel'; f.frozen = true; f.species = SPECIES[6]; f.weight = 3.1;
+    f.progress = 52; f.tension = 44; f.surgeState = 'calm';
+    f.turnT = 1; state.heading = f.turnTo;
+    f.fishPos.copy(state.player).addScaledVector(f.face, 6.5); f.fishPos.y = 1.0;
+    f.bobberPos.copy(f.fishPos);
     bobber.visible = true; shadowFish.visible = true;
     shadowFish.traverse((o) => { if (o.material) { o.material.opacity = 0.96; o.material.color?.set?.(0xffffff); } });
     shadowFish.position.copy(f.fishPos);
     bobber.position.copy(f.fishPos);
-    setMeter('reel', 'It is about to surge…');
-    $('catchFill').style.width = '46%'; $('tensionFill').style.width = '58%';
-    state.camYaw = 0.62; state.camPitch = 0.36; state.camDist = 11;
-  } else if (name === 'island') {
-    state.player.set(ISLAND.x - 6, groundHeight(ISLAND.x - 6, ISLAND.z + 6), ISLAND.z + 6);
-    state.heading = Math.PI + 0.7;
-    state.boatPos.set(ISLAND.x - 15, 0, ISLAND.z + 10); state.boatHeading = 0.7;
-    state.quest = 4; state.coins = 212; state.level = 3; state.catches = 4;
-    state.journal = { perch: 2, trout: 1, carp: 1 };
-    state.best = { perch: 0.9, trout: 1.8, carp: 3.4 };
-    state.camYaw = 0.32; state.camPitch = 0.4; state.camDist = 13;
-    toast('🏆 Island catch complete!', 'Row home to the dock before dark.');
+    setMeter('reel', 'Hold SPACE to reel — release on surge!');
+    $('catchFill').style.width = '52%'; $('tensionFill').style.width = '44%';
   }
   refreshQuestHud(); refreshTopHud(); refreshPrompt(); drawMinimap();
   const camTarget = state.mode === 'boat' ? state.boatPos : state.player;
@@ -872,6 +994,18 @@ window.__game = {
   get quest() { return state.quest; },
   get fishPhase() { return state.fish?.phase || null; },
   get catches() { return state.catches; },
+  get heading() { return state.heading; },
+  get face() { return state.fish ? { x: state.fish.face.x, z: state.fish.face.z } : null; },
+  get rowPhase() { return state.rowPhase; },
+  groundHeight, disembarkTarget,
+  setBoat(x, z, heading = 0) {
+    state.boatPos.set(x, 0, z); state.boatHeading = heading; state.boatSpeed = 0;
+  },
+  setPlayer(x, z, heading) {
+    state.player.set(x, groundHeight(x, z), z);
+    if (heading !== undefined) state.heading = heading;
+  },
+  setCamYaw(yaw) { state.camYaw = yaw; },
 };
 
 // ---- main loop -------------------------------------------------------------------
