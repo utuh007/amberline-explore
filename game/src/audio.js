@@ -86,6 +86,25 @@ export class LakeAudio {
     setTimeout(chirp, 1600);
   }
 
+  setRain(on) {
+    if (!this.ctx) { this.rainWanted = on; return; }
+    if (on && !this.rainGain) {
+      const len = this.ctx.sampleRate * 2;
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      const src = this.ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+      const f = this.ctx.createBiquadFilter(); f.type = 'bandpass';
+      f.frequency.value = 2600; f.Q.value = 0.45;
+      this.rainGain = this.ctx.createGain(); this.rainGain.gain.value = 0;
+      src.connect(f).connect(this.rainGain).connect(this.master);
+      src.start();
+    }
+    if (this.rainGain) {
+      this.rainGain.gain.linearRampToValueAtTime(on ? 0.05 : 0,
+        this.ctx.currentTime + 1.2);
+    }
+  }
   step(wood) {
     if (wood) { this.noise(0.07, 0.1, 240, 900); this.tone(96, 0.07, 'triangle', 0.07, 62); }
     else this.noise(0.09, 0.07, 500, 1700);
