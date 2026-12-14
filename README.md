@@ -2,7 +2,10 @@
 
 A third-person fishing exploration demo built from scratch for the make.fun
 "best fishing game" bounty. Walk the south shore, board the boat, row to Pine
-Island, and fish four spots while completing a five-step lakeside quest.
+Island and four small islets, land on their rims, and fish from dock, shore,
+islands or the boat while completing a five-step lakeside quest. Every one of
+the ten species has its own procedurally drawn portrait on the catch card and
+in the journal.
 
 ## Play
 
@@ -28,8 +31,10 @@ Demo: https://utuh007.github.io/amberline-explore/game/
 ## The map
 
 One hand-tuned lake at dusk: spawn by the cabin path, wooden dock reaching
-north, boat moored beside it, Pine Island north-east, Reed Bay north-west,
-open water in the middle. A golden beam and minimap always show the quest goal.
+north, boat moored beside it, Pine Island north-east, Reed Bay north-west, and
+the Heron, Lantern, Mist and Amber islets scattered across a wider lake — each
+with its own trees, lantern and fishing spot. Disembarking drops you on the
+rim where you landed. A golden beam and minimap always show the quest goal.
 
 ## Tech
 
