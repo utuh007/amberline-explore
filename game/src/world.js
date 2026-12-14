@@ -38,9 +38,9 @@ function rr(a, b) { return a + rnd() * (b - a); }
 // the visible surface and the walk height are always the same surface.
 function islandHeight(isl, di) {
   const u = di / isl.r;
-  const peak = isl === ISLAND ? 1.0 : 0.82;
-  const pts = [[0, peak], [0.55, peak * 0.92], [0.78, peak * 0.72],
-    [0.9, peak * 0.42], [0.98, 0.14], [1.08, -0.28], [1.22, -0.85], [1.45, -1.4]];
+  const peak = isl === ISLAND ? 1.85 : 1.6;
+  const pts = [[0, peak], [0.5, peak * 0.97], [0.72, peak * 0.88],
+    [0.86, peak * 0.66], [0.96, 0.52], [1.04, 0.16], [1.14, -0.35], [1.3, -0.95], [1.45, -1.4]];
   if (u >= pts[pts.length - 1][0]) return -1.4;
   for (let i = 1; i < pts.length; i++) {
     if (u <= pts[i][0]) {
@@ -262,15 +262,6 @@ export function buildWorld(scene) {
   beach.receiveShadow = true;
   scene.add(beach);
 
-  // dirt path: cabin -> dock
-  const path = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 26),
-    std(tex.sand, 0xb59a70, 1));
-  path.rotation.x = -Math.PI / 2;
-  path.rotation.z = 0.32;
-  path.position.set(-5.5, 0.52, 48);
-  path.receiveShadow = true;
-  scene.add(path);
-
   // ---- islands: polar terrain built from groundHeight itself -----------------
   function islandTerrain(isl) {
     const rings = 22, segs = 56, maxR = isl.r * 1.45;
@@ -418,34 +409,109 @@ export function populateWorld(scene, ctx) {
   }
   signPost(-8, groundHeight(-8, 47), 47, 0.7);
 
-  // cabin on the south shore
+  // cabin on the south shore: stone foundation, horizontal log walls,
+  // gabled shingle roof, framed glowing windows, porch with posts and steps.
   const cabin = new THREE.Group();
-  const walls = shadowed(new THREE.Mesh(new THREE.BoxGeometry(7.4, 3.4, 5.6), std(tex.wall, 0xffffff, 0.95)));
-  walls.position.y = 1.7; cabin.add(walls);
+  const foundation = shadowed(new THREE.Mesh(new THREE.BoxGeometry(7.8, 0.65, 6.0), rockMat));
+  foundation.position.y = 0.3; cabin.add(foundation);
+  const logMat = std(tex.wall, 0xffffff, 0.95);
+  // stacked horizontal logs, front/back and sides, ends alternating
+  for (let i = 0; i < 9; i++) {
+    const y = 0.82 + i * 0.34;
+    for (const sz of [-1, 1]) {
+      const log = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 7.5, 10), logMat));
+      log.rotation.z = Math.PI / 2;
+      log.position.set(i % 2 ? 0.12 : -0.12, y, sz * 2.72);
+      cabin.add(log);
+    }
+    for (const sx of [-1, 1]) {
+      const log = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 5.5, 10), logMat));
+      log.rotation.x = Math.PI / 2;
+      log.position.set(sx * 3.68, y + 0.08, i % 2 ? -0.1 : 0.1);
+      cabin.add(log);
+    }
+  }
+  // gable ends (triangular prisms) closing the roof space
+  const gableShape = new THREE.Shape();
+  gableShape.moveTo(-2.85, 0); gableShape.lineTo(2.85, 0); gableShape.lineTo(0, 1.85); gableShape.closePath();
+  for (const sx of [-1, 1]) {
+    const gable = shadowed(new THREE.Mesh(
+      new THREE.ExtrudeGeometry(gableShape, { depth: 0.22, bevelEnabled: false }), logMat));
+    gable.rotation.y = Math.PI / 2;
+    gable.position.set(sx * 3.55, 3.78, 0);
+    cabin.add(gable);
+  }
   const roofMat = std(tex.roof, 0xffffff, 1);
+  tex.roof.repeat.set(6, 3);
   for (const s of [-1, 1]) {
-    const roof = shadowed(new THREE.Mesh(new THREE.BoxGeometry(8.3, 0.18, 3.9), roofMat));
-    roof.position.set(0, 4.35, s * 1.62); roof.rotation.x = -s * 0.62;
+    const roof = shadowed(new THREE.Mesh(new THREE.BoxGeometry(8.5, 0.16, 3.85), roofMat));
+    roof.position.set(0, 4.78, s * 1.58); roof.rotation.x = -s * 0.585;
     cabin.add(roof);
+    // shingle rows
+    for (let r = 0; r < 5; r++) {
+      const row = shadowed(new THREE.Mesh(new THREE.BoxGeometry(8.52, 0.05, 0.16), woodDark));
+      const along = -1.5 + r * 0.72;
+      row.position.set(0, 4.78 - Math.sin(0.585) * along * s + 0.1, s * 1.58 + Math.cos(0.585) * along);
+      row.rotation.x = -s * 0.585;
+      cabin.add(row);
+    }
   }
-  const door = new THREE.Mesh(new THREE.BoxGeometry(1.05, 2.2, 0.1), woodDark);
-  door.position.set(1.4, 1.1, -2.84); cabin.add(door);
-  for (const wx of [-2.2, 2.9]) {
-    const win = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.05, 0.08),
-      new THREE.MeshBasicMaterial({ color: 0xffc978 }));
-    win.position.set(wx, 1.95, -2.84); cabin.add(win);
-    const frame = shadowed(new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.2, 0.05), woodDark));
-    frame.position.set(wx, 1.95, -2.8); cabin.add(frame);
-    win.position.z = -2.86;
+  const ridge = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 8.6, 8), woodDark));
+  ridge.rotation.z = Math.PI / 2; ridge.position.y = 5.72; cabin.add(ridge);
+  // door with frame, handle and steps
+  const doorFrame = shadowed(new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.45, 0.16), woodDark));
+  doorFrame.position.set(1.35, 1.85, -2.9); cabin.add(doorFrame);
+  const door = shadowed(new THREE.Mesh(new THREE.BoxGeometry(1.05, 2.25, 0.1), wood));
+  door.position.set(1.35, 1.8, -2.97); cabin.add(door);
+  for (let i = 0; i < 3; i++) {
+    const brace = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.13, 0.04), woodDark);
+    brace.position.set(1.35, 1.05 + i * 0.75, -3.04); cabin.add(brace);
   }
-  const chimney = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.8, 0.7), rockMat));
-  chimney.position.set(-2.6, 4.9, 0.8); cabin.add(chimney);
-  const porch = shadowed(new THREE.Mesh(new THREE.BoxGeometry(7.8, 0.22, 1.9), wood));
-  porch.position.set(0, 0.32, -3.6); cabin.add(porch);
-  cabin.position.set(-15, groundHeight(-15, 54) - 0.1, 54);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), std(null, 0xc9a24d, 0.35));
+  knob.position.set(0.95, 1.8, -3.08); cabin.add(knob);
+  // windows: warm glass, frame, cross mullions, sill, flower box
+  for (const wx of [-2.3, 2.95]) {
+    const frame = shadowed(new THREE.Mesh(new THREE.BoxGeometry(1.34, 1.3, 0.14), woodDark));
+    frame.position.set(wx, 2.35, -2.9); cabin.add(frame);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(1.14, 1.1, 0.06),
+      new THREE.MeshStandardMaterial({ color: 0xffc978, emissive: 0xcc7a2e, emissiveIntensity: 0.75, roughness: 0.25 }));
+    glass.position.set(wx, 2.35, -2.99); cabin.add(glass);
+    for (const [w, h, ox, oy] of [[0.07, 1.1, 0, 0], [1.14, 0.07, 0, 0]]) {
+      const mull = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.05), woodDark);
+      mull.position.set(wx + ox, 2.35 + oy, -3.03); cabin.add(mull);
+    }
+    const sill = shadowed(new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.11, 0.3), wood));
+    sill.position.set(wx, 1.66, -3.0); cabin.add(sill);
+  }
+  // side window
+  const sideFrame = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.2, 1.25), woodDark));
+  sideFrame.position.set(3.86, 2.4, 0.4); cabin.add(sideFrame);
+  const sideGlass = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.0, 1.05),
+    new THREE.MeshStandardMaterial({ color: 0xffc978, emissive: 0xcc7a2e, emissiveIntensity: 0.7, roughness: 0.25 }));
+  sideGlass.position.set(3.95, 2.4, 0.4); cabin.add(sideGlass);
+  const chimney = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.72, 2.1, 0.72), rockMat));
+  chimney.position.set(-2.6, 5.15, 0.8); cabin.add(chimney);
+  const chimneyCap = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.16, 0.92), woodDark));
+  chimneyCap.position.set(-2.6, 6.26, 0.8); cabin.add(chimneyCap);
+  // porch: deck planks, posts, sloped roof, steps
+  for (let i = 0; i < 6; i++) {
+    const plank = shadowed(new THREE.Mesh(new THREE.BoxGeometry(7.8, 0.1, 0.34), i % 2 ? wood : woodDark));
+    plank.position.set(0, 0.62, -3.15 - i * 0.36); cabin.add(plank);
+  }
+  for (const px of [-3.6, -1.2, 1.2, 3.6]) {
+    const post = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 2.6, 8), woodDark));
+    post.position.set(px, 1.95, -4.95); cabin.add(post);
+  }
+  const porchRoof = shadowed(new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.13, 2.5), roofMat));
+  porchRoof.position.set(0, 3.42, -4.05); porchRoof.rotation.x = 0.3; cabin.add(porchRoof);
+  for (let i = 0; i < 3; i++) {
+    const step = shadowed(new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.16, 0.42), wood));
+    step.position.set(1.35, 0.48 - i * 0.19, -5.25 - i * 0.36); cabin.add(step);
+  }
+  cabin.position.set(-15, groundHeight(-15, 54) - 0.08, 54);
   cabin.rotation.y = 0.22;
   scene.add(cabin);
-  colliders.push({ x: -15, z: 54, r: 4.6 });
+  colliders.push({ x: -15, z: 54, r: 4.9 });
   lantern(-10.6, groundHeight(-10.6, 50.5), 50.5);
 
   // trees
@@ -605,31 +671,81 @@ export function populateWorld(scene, ctx) {
   }
   scene.add(tufts);
 
-  // mountains: layered ring, hazy blue-grey with snow
-  const mtnMat = std(tex.rock, 0x8d9db4, 1);
-  const snowMat = std(null, 0xf4f7fa, 0.85);
-  for (let i = 0; i < 26; i++) {
-    const a = (i / 26) * Math.PI * 2 + rr(-0.07, 0.07);
-    if (Math.sin(a) > 0.82) continue; // keep the south forest skyline lower
-    const dist = rr(205, 275), h = rr(40, 88), r = rr(34, 66);
-    const geo = new THREE.ConeGeometry(r, h, 9, 4);
+  // mountains: two layered rings, displaced ridges with vertex-coloured
+  // forest -> rock -> snow, hazy with distance. Never raw pyramids.
+  function mountain(dist, h, r, angle, tint) {
+    const geo = new THREE.ConeGeometry(r, h, 28, 7);
     const pos = geo.attributes.position;
+    const colors = [];
+    const forest = new THREE.Color(0x2e4d33), rock = new THREE.Color(0x6d7480),
+      snow = new THREE.Color(0xf2f5f8), tmp = new THREE.Color();
+    const ridgeSeed = rnd() * 20;
     for (let k = 0; k < pos.count; k++) {
-      const y = pos.getY(k);
-      const f = 1 + Math.sin(Math.atan2(pos.getZ(k), pos.getX(k)) * 3 + i) * 0.16;
-      pos.setX(k, pos.getX(k) * f); pos.setZ(k, pos.getZ(k) * f);
-      if (y > h * 0.18) pos.setY(k, y + rr(-1.4, 1.4));
+      let x = pos.getX(k), y = pos.getY(k), z = pos.getZ(k);
+      const a = Math.atan2(z, x);
+      const hf = (y + h / 2) / h; // 0 base .. 1 peak
+      const ridge = 1 + Math.sin(a * 3 + ridgeSeed) * 0.2 * (1 - hf * 0.5)
+        + Math.sin(a * 7 + ridgeSeed * 2) * 0.11
+        + Math.sin(a * 13 + hf * 9) * 0.05;
+      x *= ridge; z *= ridge * 0.86;
+      if (hf > 0.06 && hf < 0.97) y += Math.sin(a * 5 + ridgeSeed) * h * 0.018;
+      pos.setXYZ(k, x, y, z);
+      if (hf < 0.34) tmp.copy(forest).lerp(rock, Math.max(0, (hf - 0.2) / 0.14));
+      else if (hf < 0.72) tmp.copy(rock);
+      else tmp.copy(rock).lerp(snow, (hf - 0.72) / 0.2);
+      tmp.multiplyScalar(tint * (0.88 + 0.2 * Math.abs(Math.sin(a * 4 + ridgeSeed))));
+      colors.push(tmp.r, tmp.g, tmp.b);
     }
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     geo.computeVertexNormals();
-    const m = new THREE.Mesh(geo, mtnMat);
-    m.position.set(Math.cos(a) * dist, h / 2 - 4, Math.sin(a) * dist - 14);
+    const m = new THREE.Mesh(geo, std(tex.rock, 0xffffff, 1, { vertexColors: true }));
+    m.position.set(Math.cos(angle) * dist, h / 2 - 5, Math.sin(angle) * dist - 16);
+    m.rotation.y = rnd() * 6.3;
     scene.add(m);
-    if (h > 52) {
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.34, h * 0.3, 9), snowMat);
-      cap.position.set(m.position.x, h * 0.85 - 4, m.position.z);
-      scene.add(cap);
-    }
   }
+  for (let i = 0; i < 30; i++) { // far snow ring
+    const a = (i / 30) * Math.PI * 2 + rr(-0.06, 0.06);
+    if (Math.sin(a) > 0.86) continue;
+    mountain(rr(240, 300), rr(58, 105), rr(46, 78), a, 0.92);
+  }
+  for (let i = 0; i < 22; i++) { // nearer forested foothills
+    const a = (i / 22) * Math.PI * 2 + rr(-0.09, 0.09);
+    if (Math.sin(a) > 0.78) continue;
+    mountain(rr(168, 205), rr(26, 48), rr(38, 62), a, 0.8);
+  }
+  // dense bush layer along shores and island edges
+  const bushGeo = new THREE.IcosahedronGeometry(0.72, 1);
+  {
+    const bp = bushGeo.attributes.position;
+    for (let i = 0; i < bp.count; i++) {
+      const f = 0.8 + rnd() * 0.4;
+      bp.setXYZ(i, bp.getX(i) * f, bp.getY(i) * f * 0.68, bp.getZ(i) * f);
+    }
+    bushGeo.computeVertexNormals();
+  }
+  const bushes = new THREE.InstancedMesh(bushGeo, leafMat, 340);
+  {
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+    let placed = 0, guard = 0;
+    while (placed < 340 && guard++ < 9000) {
+      let x, z;
+      if (placed < 150) {
+        const isl = ALL_ISLANDS[(rnd() * ALL_ISLANDS.length) | 0];
+        const a = rnd() * 6.3, r = isl.r * rr(0.45, 0.95);
+        x = isl.x + Math.cos(a) * r; z = isl.z + Math.sin(a) * r;
+      } else { x = rr(-94, 94); z = rr(36.5, 96); }
+      const y = groundHeight(x, z);
+      if (y < 0.25) continue;
+      if (Math.abs(x) < 5 && z < 64) continue;
+      e.set(0, rnd() * 6.3, 0); q.setFromEuler(e);
+      const sc = rr(0.7, 1.9);
+      m4.compose(new THREE.Vector3(x, y + 0.32 * sc, z), q, new THREE.Vector3(sc, sc, sc));
+      bushes.setMatrixAt(placed++, m4);
+    }
+    bushes.count = placed;
+    bushes.castShadow = true; bushes.receiveShadow = true;
+  }
+  scene.add(bushes);
 
   // clouds, birds, fireflies, dragonflies
   const cloudTex = ctx.cloudSprite();
